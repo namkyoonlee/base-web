@@ -1,0 +1,1212 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>모던 웹 MP3 플레이어</title>
+    <!-- Tailwind CSS 로드 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Inter 및 Noto Sans KR 폰트 로드 -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons (아이콘 라이브러리) -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        body {
+            font-family: 'Inter', 'Noto Sans KR', sans-serif;
+            background-color: #0f172a; /* Slate 900 */
+            color: #f8fafc; /* Slate 50 */
+        }
+        /* 커스텀 스크롤바 */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(30, 41, 59, 0.5);
+            border-radius: 10px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(100, 116, 139, 0.5);
+            border-radius: 10px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(148, 163, 184, 0.8);
+        }
+        /* 레코드판 회전 애니메이션 */
+        @keyframes spin-slow {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+        .animate-spin-slow {
+            animation: spin-slow 8s linear infinite;
+        }
+        .paused-spin {
+            animation-play-state: paused;
+        }
+        /* 드래그 앤 드롭 시각적 피드백 */
+        .dragging {
+            opacity: 0.5;
+            border: 2px dashed #6366f1;
+        }
+        /* 모바일 터치 드래그 시 스크롤 간섭 방지 */
+        .touch-handle {
+            touch-action: none;
+        }
+        /* 모바일 슬라이더 터치 영역 확장 */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: transparent;
+        }
+        input[type="range"]::-webkit-slider-runnable-track {
+            height: 6px;
+            border-radius: 9999px;
+            background: #334155;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: #6366f1;
+            margin-top: -6px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.4);
+        }
+    </style>
+</head>
+<body class="min-h-[100dvh] flex items-center justify-center p-2 sm:p-4 bg-gradient-to-br from-slate-900 via-slate-800 to-indigo-950 overflow-x-hidden">
+
+    <!-- 메인 컨테이너 -->
+    <div class="w-full max-w-4xl bg-slate-900/85 backdrop-blur-xl border border-slate-700/60 rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col md:flex-row my-auto">
+        
+        <!-- 왼쪽(모바일 상단): 현재 재생 중인 트랙 및 컨트롤 패널 -->
+        <div class="w-full md:w-5/12 p-4 sm:p-8 bg-slate-800/50 border-b md:border-b-0 md:border-r border-slate-700/60 flex flex-col justify-between">
+            <div>
+                <div class="flex items-center justify-between mb-3 sm:mb-6">
+                    <span class="text-[11px] sm:text-xs font-bold tracking-wider uppercase text-indigo-400 bg-indigo-500/10 px-2.5 py-1 rounded-full border border-indigo-500/20">
+                        Web Audio Player
+                    </span>
+                    <span id="track-counter" class="text-xs text-slate-400 font-medium">0 / 0 곡</span>
+                </div>
+
+                <!-- 모바일에서는 가로형 미니 헤더, 태블릿/데스크탑에서는 대형 LP판 아트로 반응형 전환 -->
+                <div class="flex flex-row md:flex-col items-center gap-4 md:gap-0 my-2 sm:my-4">
+                    <!-- 앨범 아트 / 비주얼라이저 대체 아이콘 -->
+                    <div class="relative w-16 h-16 sm:w-24 sm:h-24 md:w-48 md:h-48 shrink-0 md:mx-auto md:my-4 rounded-full bg-gradient-to-tr from-indigo-600 via-purple-600 to-pink-500 p-0.5 md:p-1 shadow-lg shadow-indigo-500/20 flex items-center justify-center">
+                        <div id="album-art" class="w-full h-full bg-slate-900 rounded-full flex items-center justify-center relative overflow-hidden animate-spin-slow paused-spin">
+                            <!-- LP판 느낌의 동심원 -->
+                            <div class="hidden md:block absolute inset-3 border border-slate-700/40 rounded-full"></div>
+                            <div class="absolute inset-2 md:inset-8 border border-slate-700/40 rounded-full"></div>
+                            <div class="hidden md:block absolute inset-14 border border-slate-700/40 rounded-full"></div>
+                            <div class="w-6 h-6 md:w-14 md:h-14 bg-gradient-to-tr from-indigo-500 to-purple-500 rounded-full flex items-center justify-center shadow-inner z-10">
+                                <div class="w-2 h-2 md:w-4 md:h-4 bg-slate-900 rounded-full"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 곡 제목 및 상태 -->
+                    <div class="text-left md:text-center min-w-0 flex-1 md:w-full md:mt-2 md:mb-4">
+                        <h2 id="current-title" class="text-base sm:text-lg md:text-xl font-bold text-white truncate px-0 md:px-2" title="재생할 곡을 선택해주세요">
+                            재생할 곡이 없습니다
+                        </h2>
+                        <p id="current-status" class="text-xs sm:text-sm text-slate-400 mt-0.5 sm:mt-1 truncate">
+                            플레이리스트에 MP3 파일을 추가하세요
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 프로그레스 바 & 컨트롤 버튼 -->
+            <div>
+                <!-- 재생 시간 프로그레스 바 -->
+                <div class="mb-3 sm:mb-4">
+                    <input type="range" id="progress-bar" value="0" min="0" max="100" step="0.1" 
+                           class="w-full cursor-pointer py-2">
+                    <div class="flex justify-between text-[11px] sm:text-xs text-slate-400 mt-0.5 font-mono">
+                        <span id="current-time">00:00</span>
+                        <span id="total-duration">00:00</span>
+                    </div>
+                </div>
+
+                <!-- 메인 재생 컨트롤 (터치 타겟 최소 44px 이상 확보) -->
+                <div class="flex items-center justify-center gap-6 sm:gap-8 my-2 sm:my-4">
+                    <!-- 이전 곡 -->
+                    <button id="prev-btn" class="p-3.5 text-slate-300 hover:text-white bg-slate-700/30 hover:bg-slate-700/60 rounded-full transition active:scale-90 disabled:opacity-40" title="이전 곡">
+                        <i data-lucide="skip-back" class="w-6 h-6"></i>
+                    </button>
+
+                    <!-- 재생 / 일시정지 -->
+                    <button id="play-pause-btn" class="p-4 sm:p-4.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-full shadow-lg shadow-indigo-600/30 transition transform active:scale-95 flex items-center justify-center">
+                        <i id="play-icon" data-lucide="play" class="w-7 h-7 fill-current ml-0.5"></i>
+                        <i id="pause-icon" data-lucide="pause" class="w-7 h-7 fill-current hidden"></i>
+                    </button>
+
+                    <!-- 다음 곡 -->
+                    <button id="next-btn" class="p-3.5 text-slate-300 hover:text-white bg-slate-700/30 hover:bg-slate-700/60 rounded-full transition active:scale-90 disabled:opacity-40" title="다음 곡">
+                        <i data-lucide="skip-forward" class="w-6 h-6"></i>
+                    </button>
+                </div>
+
+                <!-- 하단 부가 옵션: 랜덤 재생 체크박스 & 볼륨 조절 -->
+                <div class="flex items-center justify-between gap-3 pt-3 sm:pt-4 border-t border-slate-700/60 mt-2">
+                    <!-- 요구사항 4: 랜덤재생 체크박스 (모바일 터치 영역 확대) -->
+                    <label class="flex items-center gap-2.5 py-1.5 px-2 -ml-2 rounded-lg active:bg-slate-700/40 cursor-pointer select-none group shrink-0">
+                        <div class="relative flex items-center">
+                            <input type="checkbox" id="shuffle-checkbox" class="peer sr-only">
+                            <div class="w-5 h-5 bg-slate-700 border border-slate-600 rounded peer-checked:bg-indigo-600 peer-checked:border-indigo-500 transition flex items-center justify-center">
+                                <i data-lucide="check" class="w-3.5 h-3.5 text-white opacity-0 peer-checked:opacity-100 transition"></i>
+                            </div>
+                        </div>
+                        <span class="text-xs sm:text-sm font-medium text-slate-300 group-hover:text-white flex items-center gap-1.5">
+                            <i data-lucide="shuffle" class="w-4 h-4 text-indigo-400"></i>
+                            랜덤 재생
+                        </span>
+                    </label>
+
+                    <!-- 볼륨 조절 (모바일에서도 조작하기 쉽게 유동 너비 적용) -->
+                    <div class="flex items-center gap-2 flex-1 max-w-[140px] sm:max-w-[130px]">
+                        <button id="mute-btn" class="p-2 text-slate-400 hover:text-white active:scale-90">
+                            <i id="volume-icon" data-lucide="volume-2" class="w-4 h-4 sm:w-5 sm:h-5"></i>
+                        </button>
+                        <input type="range" id="volume-slider" min="0" max="1" step="0.01" value="0.8" 
+                               class="w-full cursor-pointer py-2">
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 오른쪽(모바일 하단): 플레이리스트 관리 영역 -->
+        <div class="w-full md:w-7/12 p-4 sm:p-8 flex flex-col h-[380px] sm:h-[450px] md:h-[580px]">
+            <!-- 헤더 & 파일 업로드 버튼 -->
+            <div class="flex items-center justify-between gap-2 mb-3 sm:mb-4">
+                <div class="min-w-0">
+                    <h1 class="text-lg sm:text-xl font-bold text-white flex items-center gap-2">
+                        <i data-lucide="list-music" class="w-5 h-5 text-indigo-400 shrink-0"></i>
+                        <span>플레이리스트</span>
+                    </h1>
+                    <p class="text-[11px] sm:text-xs text-slate-400 mt-0.5 truncate">핸들을 드래그하거나 버튼으로 순서를 변경하세요</p>
+                </div>
+
+                <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                    <button id="clear-all-btn" class="px-2.5 py-2.5 text-xs font-medium text-rose-400 hover:text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 rounded-xl transition active:scale-95 hidden">
+                        전체 삭제
+                    </button>
+                    <!-- 플레이리스트 백업/복원 버튼 (구글 사이트 등 샌드박스 환경 대비) -->
+                    <button id="export-btn" class="p-2.5 text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl transition active:scale-95 hidden" title="플레이리스트 백업 저장/공유">
+                        <i data-lucide="share" class="w-4 h-4"></i>
+                    </button>
+                    <label for="import-backup" class="cursor-pointer p-2.5 text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl transition active:scale-95" title="백업 파일 불러오기">
+                        <i data-lucide="folder-open" class="w-4 h-4"></i>
+                    </label>
+                    <input type="file" id="import-backup" accept="*/*" class="hidden">
+
+                    <!-- 요구사항 1: MP3 파일 업로드 -->
+                    <label for="file-upload" class="cursor-pointer px-3.5 sm:px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-medium rounded-xl shadow-md shadow-indigo-600/20 transition flex items-center gap-1.5 sm:gap-2 active:scale-95">
+                        <i data-lucide="upload" class="w-4 h-4"></i>
+                        <span>MP3 추가</span>
+                    </label>
+                    <input type="file" id="file-upload" accept=".mp3,audio/mpeg,audio/*" multiple class="hidden">
+                </div>
+            </div>
+
+            <!-- 알림 메시지 박스 (alert 대체) -->
+            <div id="toast-message" class="hidden mb-2.5 px-3.5 py-2 rounded-xl text-xs font-medium bg-indigo-500/20 border border-indigo-500/40 text-indigo-200 flex items-center justify-between transition-all">
+                <span id="toast-text">알림 메시지</span>
+            </div>
+
+            <!-- 드래그 앤 드롭 업로드 존 & 플레이리스트 목록 -->
+            <div id="drop-zone" class="flex-1 overflow-y-auto pr-0.5 space-y-2 rounded-2xl border-2 border-dashed border-transparent transition-colors relative">
+                
+                <!-- 빈 상태 안내 화면 -->
+                <div id="empty-state" class="h-full flex flex-col items-center justify-center text-center p-4 sm:p-6 border-2 border-dashed border-slate-700/70 rounded-2xl bg-slate-800/20">
+                    <div class="w-12 h-12 sm:w-14 sm:h-14 bg-slate-800 rounded-full flex items-center justify-center mb-2.5 text-indigo-400">
+                        <i data-lucide="music" class="w-6 h-6 sm:w-7 sm:h-7"></i>
+                    </div>
+                    <p class="text-sm font-medium text-slate-300">업로드된 음악 파일이 없습니다</p>
+                    <p class="text-xs text-slate-500 mt-1 max-w-xs leading-relaxed">
+                        상단의 <span class="text-indigo-400 font-medium">'MP3 추가'</span> 버튼을 눌러 스마트폰이나 기기의 음원 파일을 선택하세요.
+                    </p>
+                </div>
+
+                <!-- 동적으로 생성되는 곡 리스트 -->
+                <ul id="playlist-container" class="space-y-2 hidden pb-2"></ul>
+            </div>
+        </div>
+    </div>
+
+    <!-- 실제 오디오 재생을 위한 HTML5 Audio 엘리먼트 -->
+    <audio id="audio-player" playsinline></audio>
+
+    <script>
+        // Lucide 아이콘 초기화
+        lucide.createIcons();
+
+        // ==========================================
+        // 1. DOM 요소 참조 및 전역 상태 초기화
+        // ==========================================
+        const audio = document.getElementById('audio-player');
+        const fileUpload = document.getElementById('file-upload');
+        const dropZone = document.getElementById('drop-zone');
+        const emptyState = document.getElementById('empty-state');
+        const playlistContainer = document.getElementById('playlist-container');
+        const clearAllBtn = document.getElementById('clear-all-btn');
+        const exportBtn = document.getElementById('export-btn');
+        const importBackupInput = document.getElementById('import-backup');
+
+        const playPauseBtn = document.getElementById('play-pause-btn');
+        const playIcon = document.getElementById('play-icon');
+        const pauseIcon = document.getElementById('pause-icon');
+        const prevBtn = document.getElementById('prev-btn');
+        const nextBtn = document.getElementById('next-btn');
+        const shuffleCheckbox = document.getElementById('shuffle-checkbox');
+
+        const progressBar = document.getElementById('progress-bar');
+        const currentTimeEl = document.getElementById('current-time');
+        const totalDurationEl = document.getElementById('total-duration');
+        const volumeSlider = document.getElementById('volume-slider');
+        const muteBtn = document.getElementById('mute-btn');
+        const volumeIcon = document.getElementById('volume-icon');
+
+        const currentTitleEl = document.getElementById('current-title');
+        const currentStatusEl = document.getElementById('current-status');
+        const trackCounterEl = document.getElementById('track-counter');
+        const albumArt = document.getElementById('album-art');
+        const toastMessage = document.getElementById('toast-message');
+        const toastText = document.getElementById('toast-text');
+
+        // 플레이어 상태 변수
+        let playlist = [];
+        let currentIndex = -1;
+        let isPlaying = false;
+        let isShuffle = false;
+        let draggedItemIndex = null;
+        let toastTimeout = null;
+        let savedSettings = null;
+
+        // ==========================================
+        // 2. 유틸리티 함수 (시간 포맷 및 알림 메시지)
+        // ==========================================
+        function formatTime(seconds) {
+            if (isNaN(seconds) || !isFinite(seconds)) return '00:00';
+            const mins = Math.floor(seconds / 60);
+            const secs = Math.floor(seconds % 60);
+            return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+        }
+
+        function showToast(message) {
+            toastText.textContent = message;
+            toastMessage.classList.remove('hidden');
+            if (toastTimeout) clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toastMessage.classList.add('hidden');
+            }, 3000);
+        }
+
+        // ==========================================
+        // 3. IndexedDB 및 설정 영구 저장 모듈
+        // ==========================================
+        const DB_NAME = 'WebMp3PlayerDB';
+        const DB_VERSION = 1;
+        const STORE_TRACKS = 'tracks';
+        const STORE_SETTINGS = 'settings';
+
+        async function requestPersistentStorage() {
+            if (navigator.storage && navigator.storage.persist) {
+                try {
+                    await navigator.storage.persist();
+                } catch (e) {
+                    // 권한 요청 미지원 또는 거부 시 무시
+                }
+            }
+        }
+
+        function openDB() {
+            return new Promise((resolve, reject) => {
+                const request = indexedDB.open(DB_NAME, DB_VERSION);
+                request.onupgradeneeded = (e) => {
+                    const db = e.target.result;
+                    if (!db.objectStoreNames.contains(STORE_TRACKS)) {
+                        db.createObjectStore(STORE_TRACKS, { keyPath: 'order' });
+                    }
+                    if (!db.objectStoreNames.contains(STORE_SETTINGS)) {
+                        db.createObjectStore(STORE_SETTINGS, { keyPath: 'key' });
+                    }
+                };
+                request.onsuccess = (e) => resolve(e.target.result);
+                request.onerror = (e) => reject(e.target.error);
+            });
+        }
+
+        async function syncPlaylistToDB() {
+            try {
+                const db = await openDB();
+                return await new Promise((resolve, reject) => {
+                    const tx = db.transaction(STORE_TRACKS, 'readwrite');
+                    const store = tx.objectStore(STORE_TRACKS);
+                    store.clear();
+                    playlist.forEach((track, idx) => {
+                        // 모바일 Safari IndexedDB 호환성을 위해 Uint8Array로 변환하여 저장
+                        const byteArray = track.buffer ? new Uint8Array(track.buffer) : null;
+                        store.put({
+                            order: idx,
+                            id: track.id,
+                            name: track.name,
+                            type: track.type || 'audio/mpeg',
+                            bytes: byteArray
+                        });
+                    });
+                    tx.oncomplete = () => resolve(true);
+                    tx.onerror = () => reject(tx.error);
+                });
+            } catch (err) {
+                console.warn('IndexedDB 저장 실패:', err);
+                return false;
+            }
+        }
+
+        async function loadPlaylistFromDB() {
+            try {
+                const db = await openDB();
+                return await new Promise((resolve, reject) => {
+                    const tx = db.transaction(STORE_TRACKS, 'readonly');
+                    const store = tx.objectStore(STORE_TRACKS);
+                    const req = store.getAll();
+                    req.onsuccess = () => {
+                        const items = req.result || [];
+                        items.sort((a, b) => a.order - b.order);
+                        resolve(items);
+                    };
+                    req.onerror = () => reject(req.error);
+                });
+            } catch (err) {
+                console.warn('IndexedDB 불러오기 실패:', err);
+                return [];
+            }
+        }
+
+        async function savePlayerSettings() {
+            const settingsObj = {
+                isShuffle,
+                volume: parseFloat(volumeSlider.value),
+                currentTrackId: currentIndex !== -1 && playlist[currentIndex] ? playlist[currentIndex].id : null
+            };
+            try {
+                localStorage.setItem('mp3_player_settings', JSON.stringify(settingsObj));
+            } catch (e) {}
+
+            try {
+                const db = await openDB();
+                const tx = db.transaction(STORE_SETTINGS, 'readwrite');
+                tx.objectStore(STORE_SETTINGS).put({ key: 'playerState', ...settingsObj });
+            } catch (e) {}
+        }
+
+        async function loadPlayerSettings() {
+            try {
+                const db = await openDB();
+                const dbSettings = await new Promise((resolve) => {
+                    const tx = db.transaction(STORE_SETTINGS, 'readonly');
+                    const req = tx.objectStore(STORE_SETTINGS).get('playerState');
+                    req.onsuccess = () => resolve(req.result || null);
+                    req.onerror = () => resolve(null);
+                });
+                if (dbSettings) return dbSettings;
+            } catch (e) {}
+
+            try {
+                const raw = localStorage.getItem('mp3_player_settings');
+                return raw ? JSON.parse(raw) : null;
+            } catch (e) {
+                return null;
+            }
+        }
+
+        // ==========================================
+        // 4. 파일 업로드 처리 (요구사항 1 + 중복 방지)
+        // ==========================================
+        async function handleFiles(files) {
+            if (!files || files.length === 0) return;
+
+            let addedCount = 0;
+            let duplicateCount = 0;
+            let unsupportedCount = 0;
+
+            for (const file of Array.from(files)) {
+                // MP3 또는 오디오 파일인지 검증
+                if (file.type === 'audio/mpeg' || file.type.startsWith('audio/') || file.name.toLowerCase().endsWith('.mp3')) {
+                    // 확장자 제거한 깔끔한 곡 제목 추출
+                    const cleanName = file.name.replace(/\.[^/.]+$/, "");
+                    const fileSize = file.size;
+
+                    // 중복 검사: 곡 제목이 같고(대소문자 무시), 파일 크기가 같거나 이미 등록된 곡인 경우 중복으로 판별
+                    const isDuplicate = playlist.some(track => {
+                        const existingSize = track.buffer ? track.buffer.byteLength : (track.file ? track.file.size : null);
+                        const isSameName = track.name.trim().toLowerCase() === cleanName.trim().toLowerCase();
+                        return isSameName && (existingSize === null || existingSize === fileSize);
+                    });
+
+                    if (isDuplicate) {
+                        duplicateCount++;
+                        continue;
+                    }
+
+                    const buffer = await file.arrayBuffer();
+                    const mimeType = file.type || 'audio/mpeg';
+                    const blob = new Blob([buffer], { type: mimeType });
+                    const objectUrl = URL.createObjectURL(blob);
+                    
+                    playlist.push({
+                        id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()),
+                        name: cleanName,
+                        url: objectUrl,
+                        type: mimeType,
+                        buffer: buffer,
+                        file: file
+                    });
+                    addedCount++;
+                } else {
+                    unsupportedCount++;
+                }
+            }
+
+            if (addedCount > 0) {
+                const savedOk = await syncPlaylistToDB(); // IndexedDB에 영구 저장
+                let msg = savedOk 
+                    ? `${addedCount}개의 음원 파일이 추가되었습니다.` 
+                    : `${addedCount}개 추가됨 (저장소 제한 주의)`;
+                if (duplicateCount > 0) {
+                    msg += ` (중복 ${duplicateCount}곡 제외)`;
+                }
+                showToast(msg);
+
+                // 처음 곡이 추가되었을 때 첫 번째 곡을 대기 상태로 로드
+                if (currentIndex === -1) {
+                    loadTrack(0, false);
+                }
+                await savePlayerSettings();
+                renderPlaylist();
+            } else if (duplicateCount > 0) {
+                showToast(`이미 플레이리스트에 있는 곡입니다. (${duplicateCount}곡 중복 제외)`);
+            } else if (unsupportedCount > 0) {
+                showToast('지원되는 MP3 또는 오디오 파일이 아닙니다.');
+            }
+        }
+
+        fileUpload.addEventListener('change', (e) => {
+            handleFiles(e.target.files);
+            e.target.value = ''; // 동일 파일 재업로드 가능하도록 초기화
+        });
+
+        // 외부 파일 드래그 앤 드롭 업로드 지원
+        dropZone.addEventListener('dragover', (e) => {
+            // 내부 리스트 아이템 드래그가 아닐 때만 파일 드롭 UI 표시
+            if (draggedItemIndex === null) {
+                e.preventDefault();
+                dropZone.classList.add('border-indigo-500', 'bg-indigo-500/5');
+            }
+        });
+
+        dropZone.addEventListener('dragleave', () => {
+            dropZone.classList.remove('border-indigo-500', 'bg-indigo-500/5');
+        });
+
+        dropZone.addEventListener('drop', (e) => {
+            if (draggedItemIndex === null) {
+                e.preventDefault();
+                dropZone.classList.remove('border-indigo-500', 'bg-indigo-500/5');
+                if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                    handleFiles(e.dataTransfer.files);
+                }
+            }
+        });
+
+        // ==========================================
+        // 5. 플레이리스트 렌더링, 순서 조정 및 삭제 (요구사항 2)
+        // ==========================================
+        function renderPlaylist() {
+            // 곡 개수 카운터 업데이트
+            trackCounterEl.textContent = playlist.length > 0 
+                ? `${currentIndex + 1} / ${playlist.length} 곡` 
+                : `0 / 0 곡`;
+
+            if (playlist.length === 0) {
+                emptyState.classList.remove('hidden');
+                playlistContainer.classList.add('hidden');
+                clearAllBtn.classList.add('hidden');
+                exportBtn.classList.add('hidden');
+                return;
+            }
+
+            emptyState.classList.add('hidden');
+            playlistContainer.classList.remove('hidden');
+            clearAllBtn.classList.remove('hidden');
+            exportBtn.classList.remove('hidden');
+            playlistContainer.innerHTML = '';
+
+            playlist.forEach((track, index) => {
+                const isCurrent = index === currentIndex;
+                const li = document.createElement('li');
+                li.draggable = true;
+                li.dataset.index = index;
+                li.className = `group flex items-center justify-between p-2.5 sm:p-3 rounded-xl border transition-all cursor-pointer select-none ${
+                    isCurrent 
+                        ? 'bg-indigo-600/20 border-indigo-500/60 text-white shadow-sm' 
+                        : 'bg-slate-800/60 border-slate-700/50 text-slate-300 hover:bg-slate-800 hover:border-slate-600'
+                }`;
+
+                li.innerHTML = `
+                    <div class="flex items-center gap-2 sm:gap-3 min-w-0 flex-1" onclick="selectAndPlay(${index})">
+                        <!-- 드래그 핸들 아이콘 (모바일 터치 드래그 지원) -->
+                        <span class="touch-handle p-1.5 -ml-1 text-slate-500 cursor-grab active:cursor-grabbing hover:text-slate-300 shrink-0" title="드래그하여 순서 변경">
+                            <i data-lucide="grip-vertical" class="w-4 h-4 sm:w-5 sm:h-5"></i>
+                        </span>
+                        
+                        <!-- 트랙 번호 또는 재생 중 표시 -->
+                        <div class="w-5 sm:w-6 text-center text-xs font-mono shrink-0 ${isCurrent ? 'text-indigo-400 font-bold' : 'text-slate-500'}">
+                            ${isCurrent && isPlaying ? '<i data-lucide="volume-2" class="w-4 h-4 mx-auto animate-pulse text-indigo-400"></i>' : index + 1}
+                        </div>
+
+                        <!-- 곡 제목 -->
+                        <div class="truncate flex-1 py-1">
+                            <p class="text-xs sm:text-sm font-medium truncate ${isCurrent ? 'text-indigo-200' : 'text-slate-200'}">
+                                ${escapeHtml(track.name)}
+                            </p>
+                        </div>
+                    </div>
+
+                    <!-- 순서 조정(위/아래) 및 삭제 버튼 (모바일에서도 항상 터치하기 쉽게 표시) -->
+                    <div class="flex items-center gap-0.5 sm:gap-1 ml-1.5 shrink-0">
+                        <button onclick="moveTrack(${index}, -1, event)" ${index === 0 ? 'disabled' : ''} 
+                                class="p-2 rounded-lg bg-slate-700/30 sm:bg-transparent hover:bg-slate-700 active:bg-slate-600 text-slate-300 hover:text-white disabled:opacity-25 disabled:pointer-events-none" title="위로 이동">
+                            <i data-lucide="chevron-up" class="w-4 h-4"></i>
+                        </button>
+                        <button onclick="moveTrack(${index}, 1, event)" ${index === playlist.length - 1 ? 'disabled' : ''} 
+                                class="p-2 rounded-lg bg-slate-700/30 sm:bg-transparent hover:bg-slate-700 active:bg-slate-600 text-slate-300 hover:text-white disabled:opacity-25 disabled:pointer-events-none" title="아래로 이동">
+                            <i data-lucide="chevron-down" class="w-4 h-4"></i>
+                        </button>
+                        <button onclick="deleteTrack(${index}, event)" 
+                                class="p-2 rounded-lg bg-rose-500/10 sm:bg-transparent hover:bg-rose-500/20 active:bg-rose-500/30 text-rose-400 sm:text-slate-400 hover:text-rose-400 ml-0.5" title="목록에서 삭제">
+                            <i data-lucide="trash-2" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                `;
+
+                // 데스크탑 마우스 드래그 앤 드롭으로 순서 변경 이벤트
+                li.addEventListener('dragstart', (e) => {
+                    draggedItemIndex = index;
+                    li.classList.add('dragging');
+                    e.dataTransfer.effectAllowed = 'move';
+                });
+
+                li.addEventListener('dragend', () => {
+                    li.classList.remove('dragging');
+                    draggedItemIndex = null;
+                });
+
+                li.addEventListener('dragover', (e) => {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                });
+
+                li.addEventListener('drop', (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (draggedItemIndex !== null && draggedItemIndex !== index) {
+                        reorderPlaylist(draggedItemIndex, index);
+                    }
+                });
+
+                // 모바일 터치 드래그 순서 변경 지원 (핸들 터치 시)
+                const handle = li.querySelector('.touch-handle');
+                handle.addEventListener('touchstart', (e) => {
+                    e.stopPropagation();
+                    draggedItemIndex = index;
+                    li.classList.add('dragging');
+                }, { passive: true });
+
+                handle.addEventListener('touchmove', (e) => {
+                    if (draggedItemIndex === null) return;
+                    e.preventDefault(); // 화면 스크롤 방지
+                    const touch = e.touches[0];
+                    const targetEl = document.elementFromPoint(touch.clientX, touch.clientY);
+                    const targetLi = targetEl ? targetEl.closest('li[data-index]') : null;
+                    if (targetLi) {
+                        const targetIndex = parseInt(targetLi.dataset.index, 10);
+                        if (!isNaN(targetIndex) && targetIndex !== draggedItemIndex) {
+                            reorderPlaylist(draggedItemIndex, targetIndex);
+                            draggedItemIndex = targetIndex;
+                        }
+                    }
+                }, { passive: false });
+
+                handle.addEventListener('touchend', () => {
+                    li.classList.remove('dragging');
+                    draggedItemIndex = null;
+                });
+
+                playlistContainer.appendChild(li);
+            });
+
+            // 동적으로 추가된 아이콘 렌더링
+            lucide.createIcons();
+        }
+
+        // XSS 방지용 문자열 이스케이프
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // 버튼 클릭으로 위/아래 순서 이동
+        window.moveTrack = function(index, direction, event) {
+            if (event) event.stopPropagation();
+            const newIndex = index + direction;
+            if (newIndex < 0 || newIndex >= playlist.length) return;
+            reorderPlaylist(index, newIndex);
+        };
+
+        // 실제 배열 순서 재정렬 및 currentIndex 보정
+        async function reorderPlaylist(fromIndex, toIndex) {
+            const currentTrackId = currentIndex !== -1 ? playlist[currentIndex].id : null;
+            
+            const [movedItem] = playlist.splice(fromIndex, 1);
+            playlist.splice(toIndex, 0, movedItem);
+
+            // 현재 재생 중인 곡의 인덱스 추적 유지
+            if (currentTrackId !== null) {
+                currentIndex = playlist.findIndex(item => item.id === currentTrackId);
+            }
+            renderPlaylist();
+            await syncPlaylistToDB(); // 변경된 순서 영구 저장
+            savePlayerSettings();
+        }
+
+        // 개별 트랙 삭제
+        window.deleteTrack = async function(index, event) {
+            if (event) event.stopPropagation();
+            
+            const deletedTrack = playlist[index];
+            // 메모리 누수 방지를 위해 Object URL 해제
+            URL.revokeObjectURL(deletedTrack.url);
+            playlist.splice(index, 1);
+
+            if (playlist.length === 0) {
+                resetPlayer();
+            } else if (index === currentIndex) {
+                // 현재 재생 중인 곡을 삭제한 경우
+                const nextIdx = index >= playlist.length ? 0 : index;
+                loadTrack(nextIdx, isPlaying);
+            } else if (index < currentIndex) {
+                // 현재 재생 곡보다 앞선 곡이 삭제되어 인덱스가 당겨진 경우
+                currentIndex--;
+            }
+
+            await syncPlaylistToDB(); // 삭제 상태 영구 저장
+            savePlayerSettings();
+            renderPlaylist();
+            showToast('곡이 삭제되었습니다.');
+        };
+
+        // 전체 삭제
+        clearAllBtn.addEventListener('click', async () => {
+            playlist.forEach(track => URL.revokeObjectURL(track.url));
+            playlist = [];
+            resetPlayer();
+            await syncPlaylistToDB(); // 초기화 상태 영구 저장
+            savePlayerSettings();
+            renderPlaylist();
+            showToast('플레이리스트가 초기화되었습니다.');
+        });
+
+        // 플레이어 초기 상태로 리셋
+        function resetPlayer() {
+            audio.pause();
+            audio.src = '';
+            currentIndex = -1;
+            isPlaying = false;
+            updatePlayPauseUI();
+            currentTitleEl.textContent = '재생할 곡이 없습니다';
+            currentStatusEl.textContent = '플레이리스트에 MP3 파일을 추가하세요';
+            progressBar.value = 0;
+            currentTimeEl.textContent = '00:00';
+            totalDurationEl.textContent = '00:00';
+        }
+
+        // ==========================================
+        // 6. 재생 제어 및 순차/랜덤 재생 로직 (요구사항 3, 4)
+        // ==========================================
+        function loadTrack(index, autoPlay = true) {
+            if (index < 0 || index >= playlist.length) return;
+            
+            currentIndex = index;
+            const track = playlist[currentIndex];
+            
+            audio.src = track.url;
+            currentTitleEl.textContent = track.name;
+            currentStatusEl.textContent = autoPlay ? '재생 중...' : '일시정지됨';
+            savePlayerSettings(); // 현재 선택된 곡 기억
+            
+            if (autoPlay) {
+                playAudio();
+            } else {
+                isPlaying = false;
+                updatePlayPauseUI();
+            }
+            renderPlaylist();
+        }
+
+        window.selectAndPlay = function(index) {
+            loadTrack(index, true);
+        };
+
+        function playAudio() {
+            if (playlist.length === 0) {
+                showToast('먼저 MP3 파일을 업로드해주세요.');
+                return;
+            }
+            if (currentIndex === -1) {
+                loadTrack(0, true);
+                return;
+            }
+            audio.play().then(() => {
+                isPlaying = true;
+                currentStatusEl.textContent = isShuffle ? '랜덤 재생 중...' : '순차 재생 중...';
+                updatePlayPauseUI();
+                updateMediaSession(); // 모바일 잠금화면 컨트롤 연동
+                renderPlaylist();
+            }).catch(err => {
+                console.error('재생 오류:', err);
+                showToast('오디오를 재생할 수 없습니다.');
+            });
+        }
+
+        function pauseAudio() {
+            audio.pause();
+            isPlaying = false;
+            currentStatusEl.textContent = '일시정지됨';
+            updatePlayPauseUI();
+            renderPlaylist();
+        }
+
+        function updatePlayPauseUI() {
+            if (isPlaying) {
+                playIcon.classList.add('hidden');
+                pauseIcon.classList.remove('hidden');
+                albumArt.classList.remove('paused-spin');
+            } else {
+                playIcon.classList.remove('hidden');
+                pauseIcon.classList.add('hidden');
+                albumArt.classList.add('paused-spin');
+            }
+        }
+
+        // 재생 / 일시정지 버튼 클릭
+        playPauseBtn.addEventListener('click', () => {
+            if (isPlaying) {
+                pauseAudio();
+            } else {
+                playAudio();
+            }
+        });
+
+        // 다음 곡 재생 (요구사항 3 & 4 핵심 로직)
+        function playNextTrack() {
+            if (playlist.length === 0) return;
+
+            let nextIndex;
+            if (isShuffle) {
+                // 요구사항 4: 랜덤 재생이 체크된 경우
+                if (playlist.length === 1) {
+                    nextIndex = 0;
+                } else {
+                    // 현재 곡과 겹치지 않도록 랜덤 인덱스 선택
+                    do {
+                        nextIndex = Math.floor(Math.random() * playlist.length);
+                    } while (nextIndex === currentIndex);
+                }
+            } else {
+                // 요구사항 3: 순서대로 재생 (마지막 곡 다음엔 첫 번째 곡으로 순환)
+                nextIndex = (currentIndex + 1) % playlist.length;
+            }
+
+            loadTrack(nextIndex, true);
+        }
+
+        // 이전 곡 재생
+        function playPrevTrack() {
+            if (playlist.length === 0) return;
+
+            // 재생 시간이 3초 이상 지났으면 현재 곡 처음부터 다시 재생
+            if (audio.currentTime > 3) {
+                audio.currentTime = 0;
+                return;
+            }
+
+            let prevIndex;
+            if (isShuffle && playlist.length > 1) {
+                do {
+                    prevIndex = Math.floor(Math.random() * playlist.length);
+                } while (prevIndex === currentIndex);
+            } else {
+                prevIndex = (currentIndex - 1 + playlist.length) % playlist.length;
+            }
+
+            loadTrack(prevIndex, true);
+        }
+
+        nextBtn.addEventListener('click', playNextTrack);
+        prevBtn.addEventListener('click', playPrevTrack);
+
+        // 한 곡이 끝났을 때 자동으로 다음 곡(순차 또는 랜덤) 재생
+        audio.addEventListener('ended', () => {
+            playNextTrack();
+        });
+
+        // 랜덤 재생 체크박스 상태 변경 감지
+        shuffleCheckbox.addEventListener('change', (e) => {
+            isShuffle = e.target.checked;
+            savePlayerSettings(); // 랜덤 재생 여부 저장
+            if (isPlaying) {
+                currentStatusEl.textContent = isShuffle ? '랜덤 재생 중...' : '순차 재생 중...';
+            }
+            showToast(isShuffle ? '랜덤 재생 모드가 켜졌습니다.' : '순차 재생 모드로 전환되었습니다.');
+        });
+
+        // ==========================================
+        // 7. 프로그레스 바 및 볼륨 제어
+        // ==========================================
+        audio.addEventListener('timeupdate', () => {
+            if (!isNaN(audio.duration)) {
+                const progressPercent = (audio.currentTime / audio.duration) * 100;
+                progressBar.value = progressPercent;
+                currentTimeEl.textContent = formatTime(audio.currentTime);
+            }
+        });
+
+        audio.addEventListener('loadedmetadata', () => {
+            totalDurationEl.textContent = formatTime(audio.duration);
+        });
+
+        progressBar.addEventListener('input', () => {
+            if (!isNaN(audio.duration)) {
+                const seekTime = (progressBar.value / 100) * audio.duration;
+                audio.currentTime = seekTime;
+            }
+        });
+
+        volumeSlider.addEventListener('input', (e) => {
+            audio.volume = e.target.value;
+            audio.muted = false;
+            updateVolumeIcon();
+            savePlayerSettings(); // 볼륨 설정 저장
+        });
+
+        muteBtn.addEventListener('click', () => {
+            audio.muted = !audio.muted;
+            updateVolumeIcon();
+        });
+
+        function updateVolumeIcon() {
+            if (audio.muted || audio.volume === 0) {
+                volumeIcon.setAttribute('data-lucide', 'volume-x');
+            } else if (audio.volume < 0.5) {
+                volumeIcon.setAttribute('data-lucide', 'volume-1');
+            } else {
+                volumeIcon.setAttribute('data-lucide', 'volume-2');
+            }
+            lucide.createIcons();
+        }
+
+        // ==========================================
+        // 8. 모바일 잠금화면 및 알림바 미디어 컨트롤 연동 (Media Session API)
+        // ==========================================
+        function updateMediaSession() {
+            if ('mediaSession' in navigator && currentIndex !== -1 && playlist[currentIndex]) {
+                navigator.mediaSession.metadata = new MediaMetadata({
+                    title: playlist[currentIndex].name,
+                    artist: '웹 MP3 플레이어',
+                    album: '내 플레이리스트'
+                });
+
+                navigator.mediaSession.setActionHandler('play', playAudio);
+                navigator.mediaSession.setActionHandler('pause', pauseAudio);
+                navigator.mediaSession.setActionHandler('previoustrack', playPrevTrack);
+                navigator.mediaSession.setActionHandler('nexttrack', playNextTrack);
+            }
+        }
+
+        // ==========================================
+        // 8-1. 플레이리스트 백업 내보내기 / 불러오기 (구글 사이트 초기화 대비)
+        // ==========================================
+        function arrayBufferToBase64(buffer) {
+            let binary = '';
+            const bytes = new Uint8Array(buffer);
+            const chunkSize = 0x8000;
+            for (let i = 0; i < bytes.length; i += chunkSize) {
+                binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+            }
+            return btoa(binary);
+        }
+
+        function base64ToArrayBuffer(base64) {
+            const binary = atob(base64);
+            const len = binary.length;
+            const bytes = new Uint8Array(len);
+            for (let i = 0; i < len; i++) {
+                bytes[i] = binary.charCodeAt(i);
+            }
+            return bytes.buffer;
+        }
+
+        exportBtn.addEventListener('click', async () => {
+            if (playlist.length === 0) return;
+            showToast('백업 파일을 생성하고 있습니다...');
+            try {
+                const backupData = {
+                    version: 1,
+                    isShuffle,
+                    volume: parseFloat(volumeSlider.value),
+                    tracks: playlist.map(t => ({
+                        id: t.id,
+                        name: t.name,
+                        type: t.type || 'audio/mpeg',
+                        data: arrayBufferToBase64(t.buffer)
+                    }))
+                };
+                const blob = new Blob([JSON.stringify(backupData)], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `my_playlist_backup_${new Date().toISOString().slice(0,10)}.json`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                showToast('플레이리스트 백업 파일이 다운로드되었습니다.');
+            } catch (err) {
+                console.error('백업 오류:', err);
+                showToast('백업 생성 중 오류가 발생했습니다.');
+            }
+        });
+
+        importBackupInput.addEventListener('change', async (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            try {
+                const text = await file.text();
+                const parsed = JSON.parse(text);
+                if (!parsed.tracks || !Array.isArray(parsed.tracks)) {
+                    throw new Error('유효하지 않은 백업 파일');
+                }
+                playlist.forEach(t => URL.revokeObjectURL(t.url));
+                playlist = parsed.tracks.map(item => {
+                    const buffer = base64ToArrayBuffer(item.data);
+                    const blob = new Blob([buffer], { type: item.type || 'audio/mpeg' });
+                    return {
+                        id: item.id || String(Date.now() + Math.random()),
+                        name: item.name,
+                        type: item.type || 'audio/mpeg',
+                        buffer: buffer,
+                        url: URL.createObjectURL(blob)
+                    };
+                });
+                if (typeof parsed.isShuffle === 'boolean') {
+                    isShuffle = parsed.isShuffle;
+                    shuffleCheckbox.checked = isShuffle;
+                }
+                await syncPlaylistToDB();
+                await savePlayerSettings();
+                if (playlist.length > 0) {
+                    loadTrack(0, false);
+                } else {
+                    resetPlayer();
+                }
+                renderPlaylist();
+                showToast(`${playlist.length}곡의 플레이리스트를 복원했습니다.`);
+            } catch (err) {
+                console.error('복원 오류:', err);
+                showToast('백업 파일을 불러오는데 실패했습니다.');
+            }
+            e.target.value = '';
+        });
+
+        // ==========================================
+        // 9. 앱 시작 시 이전 플레이리스트 및 상태 복원
+        // ==========================================
+        // 8-1. 플레이리스트 백업 내보내기 / 불러오기 (모바일 & 구글 사이트 샌드박스 호환)
+        // ==========================================
+        function arrayBufferToBase64(buffer) {
+            let binary = '';
+            const bytes = new Uint8Array(buffer);
+            const chunkSize = 0x8000;
+            for (let i = 0; i < bytes.length; i += chunkSize) {
+                binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+            }
+            return btoa(binary);
+        }
+
+        function base64ToArrayBuffer(base64) {
+            const binary = atob(base64);
+            const len = binary.length;
+            const bytes = new Uint8Array(len);
+            for (let i = 0; i < len; i++) {
+                bytes[i] = binary.charCodeAt(i);
+            }
+            return bytes.buffer;
+        }
+
+        exportBtn.addEventListener('click', async () => {
+            if (playlist.length === 0) return;
+            showToast('백업 파일을 준비하고 있습니다...');
+            try {
+                const backupData = {
+                    app: 'WebMp3Player',
+                    version: 2,
+                    isShuffle,
+                    volume: parseFloat(volumeSlider.value),
+                    tracks: playlist.map(t => ({
+                        id: t.id,
+                        name: t.name,
+                        type: t.type || 'audio/mpeg',
+                        data: arrayBufferToBase64(t.buffer)
+                    }))
+                };
+                const jsonString = JSON.stringify(backupData);
+                const fileName = `mp3_playlist_${new Date().toISOString().slice(0, 10)}.json`;
+                const file = new File([jsonString], fileName, { type: 'application/json' });
+
+                // 1순위: 모바일 Web Share API 사용 (샌드박스 iframe에서도 '파일에 저장' 완벽 지원)
+                if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                    await navigator.share({
+                        files: [file],
+                        title: 'MP3 플레이리스트 백업',
+                        text: '저장된 MP3 플레이리스트 백업 파일입니다.'
+                    });
+                    showToast('백업 파일 공유/저장이 완료되었습니다.');
+                    return;
+                }
+
+                // 2순위: 일반 데스크탑/안드로이드 브라우저용 바이너리 스트림 다운로드
+                const blob = new Blob([jsonString], { type: 'application/octet-stream' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.style.display = 'none';
+                a.href = url;
+                a.download = fileName;
+                document.body.appendChild(a);
+                a.click();
+                setTimeout(() => {
+                    document.body.removeChild(a);
+                    URL.revokeObjectURL(url);
+                }, 1000);
+                showToast('백업 파일이 다운로드되었습니다.');
+            } catch (err) {
+                if (err.name !== 'AbortError') {
+                    console.error('백업 오류:', err);
+                    showToast('백업 중 오류가 발생했습니다. 곡 용량을 확인해주세요.');
+                }
+            }
+        });
+
+        importBackupInput.addEventListener('change', async (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            showToast('백업 파일을 불러오는 중...');
+            try {
+                const text = await file.text();
+                const parsed = JSON.parse(text);
+                if (!parsed.tracks || !Array.isArray(parsed.tracks)) {
+                    throw new Error('유효하지 않은 백업 파일');
+                }
+                playlist.forEach(t => URL.revokeObjectURL(t.url));
+                playlist = parsed.tracks.map(item => {
+                    const buffer = base64ToArrayBuffer(item.data);
+                    const blob = new Blob([buffer], { type: item.type || 'audio/mpeg' });
+                    return {
+                        id: item.id || String(Date.now() + Math.random()),
+                        name: item.name,
+                        type: item.type || 'audio/mpeg',
+                        buffer: buffer,
+                        url: URL.createObjectURL(blob)
+                    };
+                });
+                if (typeof parsed.isShuffle === 'boolean') {
+                    isShuffle = parsed.isShuffle;
+                    shuffleCheckbox.checked = isShuffle;
+                }
+                await syncPlaylistToDB();
+                await savePlayerSettings();
+                if (playlist.length > 0) {
+                    loadTrack(0, false);
+                } else {
+                    resetPlayer();
+                }
+                renderPlaylist();
+                showToast(`${playlist.length}곡의 플레이리스트를 복원했습니다.`);
+            } catch (err) {
+                console.error('복원 오류:', err);
+                showToast('올바른 플레이리스트 백업(.json) 파일이 아닙니다.');
+            }
+            e.target.value = '';
+        });
+
+        // ==========================================
+        // 9. 앱 시작 시 이전 플레이리스트 및 상태 복원
+        // ==========================================
+        async function initApp() {
+            await requestPersistentStorage();
+            savedSettings = await loadPlayerSettings();
+
+            if (savedSettings) {
+                if (typeof savedSettings.volume === 'number') {
+                    volumeSlider.value = savedSettings.volume;
+                    audio.volume = savedSettings.volume;
+                }
+                if (typeof savedSettings.isShuffle === 'boolean') {
+                    isShuffle = savedSettings.isShuffle;
+                    shuffleCheckbox.checked = isShuffle;
+                }
+            }
+
+            const savedTracks = await loadPlaylistFromDB();
+            if (savedTracks.length > 0) {
+                playlist = savedTracks.map(item => {
+                    const mimeType = item.type || 'audio/mpeg';
+                    // Uint8Array, ArrayBuffer, 기존 File 객체 모두 호환되도록 복원
+                    let buffer = null;
+                    if (item.bytes) {
+                        buffer = item.bytes.buffer.slice(item.bytes.byteOffset, item.bytes.byteOffset + item.bytes.byteLength);
+                    } else if (item.buffer) {
+                        buffer = item.buffer;
+                    }
+                    const blobSource = buffer ? [buffer] : (item.file ? [item.file] : []);
+                    const blob = new Blob(blobSource, { type: mimeType });
+                    return {
+                        id: item.id,
+                        name: item.name,
+                        type: mimeType,
+                        buffer: buffer,
+                        file: item.file || null,
+                        url: URL.createObjectURL(blob)
+                    };
+                });
+
+                // 마지막으로 선택했던 곡이 있으면 해당 인덱스 복원, 없으면 첫 번째 곡 로드
+                let restoreIndex = 0;
+                if (savedSettings && savedSettings.currentTrackId) {
+                    const foundIdx = playlist.findIndex(t => t.id === savedSettings.currentTrackId);
+                    if (foundIdx !== -1) restoreIndex = foundIdx;
+                }
+
+                loadTrack(restoreIndex, false);
+                renderPlaylist();
+                showToast(`이전 플레이리스트(${playlist.length}곡)를 불러왔습니다.`);
+            }
+        }
+
+        // 페이지 로드 시 저장된 상태 복원 실행
+        initApp();
+    </script>
+</body>
+</html>
