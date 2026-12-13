@@ -391,6 +391,34 @@
         let draggedItemIndex = null;
         let toastTimeout = null;
         let savedSettings = null;
+        let currentObjectUrl = null; // 현재 재생 중인 트랙의 Blob URL만 단일 관리하여 모바일 메모리 누수 방지
+        let keepAliveCtx = null; // 모바일 백그라운드 절전 방지용 Web Audio Context
+
+        // 모바일 백그라운드 전환 시 곡 사이 공백 동안 오디오 세션이 끊기는 것을 방지
+        function ensureAudioKeepAlive() {
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                if (!keepAliveCtx) {
+                    keepAliveCtx = new AudioCtx();
+                    // 들리지 않는 극미세 무음 버퍼 루프로 모바일 OS의 오디오 포커스 유지
+                    const buffer = keepAliveCtx.createBuffer(1, keepAliveCtx.sampleRate, keepAliveCtx.sampleRate);
+                    const source = keepAliveCtx.createBufferSource();
+                    source.buffer = buffer;
+                    source.loop = true;
+                    const gain = keepAliveCtx.createGain();
+                    gain.gain.value = 0.0001;
+                    source.connect(gain);
+                    gain.connect(keepAliveCtx.destination);
+                    source.start(0);
+                }
+                if (keepAliveCtx.state === 'suspended') {
+                    keepAliveCtx.resume();
+                }
+            } catch (e) {
+                // 미지원 환경 무시
+            }
+        }
 
         // ==========================================
         // 2. 유틸리티 함수 (시간 포맷 및 알림 메시지)
@@ -565,13 +593,10 @@
 
                     const buffer = await file.arrayBuffer();
                     const mimeType = file.type || 'audio/mpeg';
-                    const blob = new Blob([buffer], { type: mimeType });
-                    const objectUrl = URL.createObjectURL(blob);
                     
                     playlist.push({
                         id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()),
                         name: cleanName,
-                        url: objectUrl,
                         type: mimeType,
                         buffer: buffer,
                         file: file
@@ -851,9 +876,6 @@
         window.deleteTrack = async function(index, event) {
             if (event) event.stopPropagation();
             
-            const deletedTrack = playlist[index];
-            // 메모리 누수 방지를 위해 Object URL 해제
-            URL.revokeObjectURL(deletedTrack.url);
             playlist.splice(index, 1);
 
             if (playlist.length === 0) {
@@ -875,7 +897,6 @@
 
         // 전체 삭제
         clearAllBtn.addEventListener('click', async () => {
-            playlist.forEach(track => URL.revokeObjectURL(track.url));
             playlist = [];
             resetPlayer();
             await syncPlaylistToDB(); // 초기화 상태 영구 저장
@@ -888,9 +909,16 @@
         function resetPlayer() {
             audio.pause();
             audio.src = '';
+            if (currentObjectUrl) {
+                URL.revokeObjectURL(currentObjectUrl);
+                currentObjectUrl = null;
+            }
             currentIndex = -1;
             isPlaying = false;
             updatePlayPauseUI();
+            if ('mediaSession' in navigator) {
+                navigator.mediaSession.playbackState = 'none';
+            }
             currentTitleEl.textContent = '재생할 곡이 없습니다';
             currentStatusEl.textContent = '플레이리스트에 MP3 파일을 추가하세요';
             progressBar.value = 0;
@@ -901,16 +929,31 @@
         // ==========================================
         // 6. 재생 제어 및 순차/랜덤 재생 로직 (요구사항 3, 4)
         // ==========================================
+        function getTrackPlayableUrl(track) {
+            if (currentObjectUrl) {
+                URL.revokeObjectURL(currentObjectUrl);
+                currentObjectUrl = null;
+            }
+            const mimeType = track.type || 'audio/mpeg';
+            const blobSource = track.buffer ? [track.buffer] : (track.file ? [track.file] : []);
+            const blob = new Blob(blobSource, { type: mimeType });
+            currentObjectUrl = URL.createObjectURL(blob);
+            return currentObjectUrl;
+        }
+
         function loadTrack(index, autoPlay = true) {
             if (index < 0 || index >= playlist.length) return;
             
             currentIndex = index;
             const track = playlist[currentIndex];
             
-            audio.src = track.url;
+            // 모바일 메모리 회수 방지: 재생 직전에만 Blob URL을 생성하고 이전 URL은 즉시 해제
+            audio.src = getTrackPlayableUrl(track);
+            audio.load();
             currentTitleEl.textContent = track.name;
             currentStatusEl.textContent = autoPlay ? '재생 중...' : '일시정지됨';
             savePlayerSettings(); // 현재 선택된 곡 기억
+            updateMediaSession();
             
             if (autoPlay) {
                 playAudio();
@@ -934,15 +977,34 @@
                 loadTrack(0, true);
                 return;
             }
+            ensureAudioKeepAlive();
             audio.play().then(() => {
                 isPlaying = true;
                 currentStatusEl.textContent = isShuffle ? '랜덤 재생 중...' : '순차 재생 중...';
                 updatePlayPauseUI();
                 updateMediaSession(); // 모바일 잠금화면 컨트롤 연동
+                if ('mediaSession' in navigator) {
+                    navigator.mediaSession.playbackState = 'playing';
+                }
                 renderPlaylist();
             }).catch(err => {
-                console.error('재생 오류:', err);
-                showToast('오디오를 재생할 수 없습니다.');
+                console.warn('재생 재시도 중:', err);
+                // 모바일 백그라운드 전환 직후 일시적 재생 거부 시 300ms 후 1회 자동 재시도
+                setTimeout(() => {
+                    audio.play().then(() => {
+                        isPlaying = true;
+                        currentStatusEl.textContent = isShuffle ? '랜덤 재생 중...' : '순차 재생 중...';
+                        updatePlayPauseUI();
+                        if ('mediaSession' in navigator) {
+                            navigator.mediaSession.playbackState = 'playing';
+                        }
+                        renderPlaylist();
+                    }).catch(() => {
+                        isPlaying = false;
+                        updatePlayPauseUI();
+                        showToast('오디오 재생이 일시 중지되었습니다. 재생 버튼을 눌러주세요.');
+                    });
+                }, 300);
             });
         }
 
@@ -950,6 +1012,9 @@
             audio.pause();
             isPlaying = false;
             currentStatusEl.textContent = '일시정지됨';
+            if ('mediaSession' in navigator) {
+                navigator.mediaSession.playbackState = 'paused';
+            }
             updatePlayPauseUI();
             renderPlaylist();
         }
@@ -1026,6 +1091,23 @@
         // 한 곡이 끝났을 때 자동으로 다음 곡(순차 또는 랜덤) 재생
         audio.addEventListener('ended', () => {
             playNextTrack();
+        });
+
+        // 모바일에서 백그라운드 메모리 부족 등으로 오디오 에러 발생 시 자동 복구 및 다음 곡 진행
+        audio.addEventListener('error', () => {
+            if (isPlaying && playlist.length > 0) {
+                console.warn('오디오 스트림 오류 감지 - 다음 곡으로 자동 전환합니다.');
+                setTimeout(() => {
+                    playNextTrack();
+                }, 400);
+            }
+        });
+
+        // 화면을 다시 켰을 때 재생 상태 동기화
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden && isPlaying && audio.paused && playlist.length > 0) {
+                playAudio();
+            }
         });
 
         // 랜덤 재생 체크박스 상태 변경 감지
@@ -1359,7 +1441,6 @@
             if (!preset || !preset.tracks) return;
             audio.pause();
             isPlaying = false;
-            playlist.forEach(t => URL.revokeObjectURL(t.url));
 
             playlist = preset.tracks.map(item => {
                 const mimeType = item.type || 'audio/mpeg';
@@ -1369,13 +1450,11 @@
                 } else if (item.buffer) {
                     buffer = item.buffer;
                 }
-                const blob = new Blob(buffer ? [buffer] : [], { type: mimeType });
                 return {
                     id: item.id || String(Date.now() + Math.random()),
                     name: item.name,
                     type: mimeType,
-                    buffer: buffer,
-                    url: URL.createObjectURL(blob)
+                    buffer: buffer
                 };
             });
 
@@ -1409,16 +1488,13 @@
                 }
                 audio.pause();
                 isPlaying = false;
-                playlist.forEach(t => URL.revokeObjectURL(t.url));
                 playlist = parsed.tracks.map(item => {
                     const buffer = base64ToArrayBuffer(item.data);
-                    const blob = new Blob([buffer], { type: item.type || 'audio/mpeg' });
                     return {
                         id: item.id || String(Date.now() + Math.random()),
                         name: item.name,
                         type: item.type || 'audio/mpeg',
-                        buffer: buffer,
-                        url: URL.createObjectURL(blob)
+                        buffer: buffer
                     };
                 });
                 if (typeof parsed.isShuffle === 'boolean') {
@@ -1472,15 +1548,12 @@
                     } else if (item.buffer) {
                         buffer = item.buffer;
                     }
-                    const blobSource = buffer ? [buffer] : (item.file ? [item.file] : []);
-                    const blob = new Blob(blobSource, { type: mimeType });
                     return {
                         id: item.id,
                         name: item.name,
                         type: mimeType,
                         buffer: buffer,
-                        file: item.file || null,
-                        url: URL.createObjectURL(blob)
+                        file: item.file || null
                     };
                 });
 
@@ -1497,7 +1570,7 @@
             }
         }
 
-        // 페이지 로드 시 저장된 상태 복원 실행 V12
+        // 페이지 로드 시 저장된 상태 복원 실행 V13
         initApp();
     </script>
 </body>
