@@ -204,12 +204,19 @@
                     </button>
                     <input type="file" id="import-backup" accept=".txt,.json,text/plain" class="hidden">
 
-                    <!-- 요구사항 1: MP3 파일 업로드 (안드로이드 미디어 피커 우회를 위해 JS에서 showOpenFilePicker 우선 호출) -->
+                    <!-- 폴더 통째로 추가 버튼 (수십~수백 곡 일괄 추가용) -->
+                    <button type="button" id="add-folder-btn" class="cursor-pointer px-2.5 sm:px-3 py-2 bg-slate-800 hover:bg-slate-700 text-indigo-300 hover:text-white border border-slate-700 text-xs font-medium rounded-xl transition flex items-center gap-1.5 active:scale-95" title="음악 폴더 전체 추가">
+                        <i data-lucide="folder-plus" class="w-4 h-4"></i>
+                        <span class="hidden sm:inline">폴더 추가</span>
+                    </button>
+
+                    <!-- 요구사항 1: MP3 파일 업로드 -->
                     <button type="button" id="add-mp3-btn" class="cursor-pointer px-3 sm:px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-medium rounded-xl shadow-md shadow-indigo-600/20 transition flex items-center gap-1.5 active:scale-95">
                         <i data-lucide="upload" class="w-4 h-4"></i>
                         <span>MP3 추가</span>
                     </button>
-                    <input type="file" id="file-upload" accept=".txt,.json,text/plain" class="hidden">
+                    <input type="file" id="file-upload" multiple class="hidden">
+                    <input type="file" id="folder-upload" webkitdirectory directory multiple class="hidden">
                 </div>
             </div>
 
@@ -327,8 +334,10 @@
         // 1. DOM 요소 참조 및 전역 상태 초기화
         // ==========================================
         const audio = document.getElementById('audio-player');
+        const addFolderBtn = document.getElementById('add-folder-btn');
         const addMp3Btn = document.getElementById('add-mp3-btn');
         const fileUpload = document.getElementById('file-upload');
+        const folderUpload = document.getElementById('folder-upload');
         const dropZone = document.getElementById('drop-zone');
         const emptyState = document.getElementById('empty-state');
         const playlistContainer = document.getElementById('playlist-container');
@@ -601,26 +610,55 @@
             e.target.value = ''; // 동일 파일 재업로드 가능하도록 초기화
         });
 
-        // 안드로이드 크롬에서 '사진 및 동영상' 중간 화면을 건너뛰고 바로 파일 탐색기(다중 선택) 호출
+        folderUpload.addEventListener('change', (e) => {
+            handleFiles(e.target.files);
+            e.target.value = '';
+        });
+
+        // 재귀적으로 디렉토리 내 모든 오디오 파일 수집
+        async function collectFilesFromDirectory(dirHandle) {
+            const collected = [];
+            for await (const entry of dirHandle.values()) {
+                if (entry.kind === 'file') {
+                    const file = await entry.getFile();
+                    collected.push(file);
+                } else if (entry.kind === 'directory') {
+                    const subFiles = await collectFilesFromDirectory(entry);
+                    collected.push(...subFiles);
+                }
+            }
+            return collected;
+        }
+
+        // 폴더 통째로 추가 버튼 (Music 내 가수별 폴더 등 일괄 추가)
+        addFolderBtn.addEventListener('click', async () => {
+            if ('showDirectoryPicker' in window) {
+                try {
+                    const dirHandle = await window.showDirectoryPicker();
+                    showToast('폴더 내 음원 파일을 불러오는 중...');
+                    const files = await collectFilesFromDirectory(dirHandle);
+                    await handleFiles(files);
+                    return;
+                } catch (err) {
+                    if (err.name === 'AbortError') return;
+                }
+            }
+            folderUpload.click();
+        });
+
+        // MP3 추가 버튼: 모든 폴더와 MP3 파일이 필터링 없이 그대로 표시되도록 열기
         addMp3Btn.addEventListener('click', async () => {
             if ('showOpenFilePicker' in window) {
                 try {
                     const handles = await window.showOpenFilePicker({
                         multiple: true,
-                        types: [{
-                            description: '전체 파일 / MP3 음원',
-                            accept: {
-                                'text/plain': ['.txt', '.mp3', '.m4a', '.wav', '.ogg', '.aac', '.flac'],
-                                'application/octet-stream': ['.mp3', '.m4a', '.wav', '.ogg', '.aac', '.flac']
-                            }
-                        }]
+                        excludeAcceptAllOption: false
                     });
                     const files = await Promise.all(handles.map(h => h.getFile()));
                     await handleFiles(files);
                     return;
                 } catch (err) {
-                    if (err.name === 'AbortError') return; // 사용자가 탐색기 취소 시 종료
-                    // iframe 등 보안 제한 시 아래 기본 input으로 폴백
+                    if (err.name === 'AbortError') return;
                 }
             }
             fileUpload.click();
@@ -1459,7 +1497,7 @@
             }
         }
 
-        // 페이지 로드 시 저장된 상태 복원 실행 V11
+        // 페이지 로드 시 저장된 상태 복원 실행 V12
         initApp();
     </script>
 </body>
