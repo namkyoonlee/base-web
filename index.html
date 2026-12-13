@@ -598,8 +598,11 @@
                     const handles = await window.showOpenFilePicker({
                         multiple: true,
                         types: [{
-                            description: '오디오 / MP3 파일',
-                            accept: { 'audio/*': ['.mp3', '.m4a', '.wav', '.ogg', '.aac', '.flac'] }
+                            description: '전체 파일 / MP3 음원',
+                            accept: {
+                                'text/plain': ['.txt', '.mp3', '.m4a', '.wav', '.ogg', '.aac', '.flac'],
+                                'application/octet-stream': ['.mp3', '.m4a', '.wav', '.ogg', '.aac', '.flac']
+                            }
                         }]
                     });
                     const files = await Promise.all(handles.map(h => h.getFile()));
