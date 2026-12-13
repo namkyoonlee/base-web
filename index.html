@@ -208,8 +208,8 @@
                         <i data-lucide="upload" class="w-4 h-4"></i>
                         <span>MP3 추가</span>
                     </label>
-                    <!-- application/octet-stream을 포함해 안드로이드에서 카메라/갤러리 선택창을 건너뛰고 바로 파일 탐색기로 직행 -->
-                    <input type="file" id="file-upload" accept=".mp3,audio/mpeg,application/octet-stream" multiple class="hidden">
+                    <!-- 파일열기 아이콘과 동일한 문서 MIME 타입을 지정해 안드로이드 미디어 피커(사진 및 동영상)를 우회하고 바로 파일 탐색기 호출 -->
+                    <input type="file" id="file-upload" accept=".txt,.json,text/plain" multiple class="hidden">
                 </div>
             </div>
 
@@ -1373,7 +1373,7 @@
             }
         }
 
-        // 페이지 로드 시 저장된 상태 복원 실행 --
+        // 페이지 로드 시 저장된 상태 복원 실행 ==
         initApp();
     </script>
 </body>
