@@ -297,8 +297,12 @@
                 <button id="cancel-backup-btn" class="px-3.5 py-2 text-xs font-medium text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-xl transition">
                     취소
                 </button>
+                <button id="share-backup-btn" class="hidden px-3.5 py-2 text-xs font-medium text-indigo-300 hover:text-white bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 rounded-xl transition flex items-center gap-1.5">
+                    <i data-lucide="share-2" class="w-3.5 h-3.5"></i>
+                    <span>앱 공유</span>
+                </button>
                 <button id="confirm-backup-btn" class="px-4 py-2 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-500 rounded-xl shadow-md shadow-indigo-600/20 transition flex items-center gap-1.5">
-                    <i data-lucide="folder-check" class="w-4 h-4"></i>
+                    <i data-lucide="download" class="w-4 h-4"></i>
                     <span>저장하기</span>
                 </button>
             </div>
@@ -336,6 +340,7 @@
         const backupFilenameInput = document.getElementById('backup-filename-input');
         const closeBackupModalBtn = document.getElementById('close-backup-modal');
         const cancelBackupBtn = document.getElementById('cancel-backup-btn');
+        const shareBackupBtn = document.getElementById('share-backup-btn');
         const confirmBackupBtn = document.getElementById('confirm-backup-btn');
         const folderGuideText = document.getElementById('folder-guide-text');
         const directoryPickerSection = document.getElementById('directory-picker-section');
@@ -1123,20 +1128,24 @@
             if (isMobile) {
                 directoryPickerSection.classList.add('hidden');
                 iframeOpenNotice.classList.add('hidden');
-                folderGuideText.textContent = '저장 버튼을 누른 뒤 공유 창에서 "파일에 저장" 또는 파일 앱을 선택하면 원하는 폴더에 저장할 수 있습니다.';
+                shareBackupBtn.classList.remove('hidden');
+                folderGuideText.textContent = '"저장하기"를 누르면 스마트폰의 [내 파일 → 다운로드(Download)] 폴더에 즉시 저장됩니다. (카톡/드라이브 전송은 "앱 공유" 이용)';
             } else if (inIframe) {
                 // 구글 사이트 등 iframe 내부에서는 브라우저가 폴더 피커를 무조건 차단함
                 directoryPickerSection.classList.add('hidden');
                 iframeOpenNotice.classList.remove('hidden');
+                shareBackupBtn.classList.add('hidden');
                 folderGuideText.textContent = '현재 상태에서는 기본 다운로드 폴더에 지정한 이름으로 저장됩니다. 폴더를 바꾸려면 위 "새 탭에서 열기"를 이용하세요.';
             } else if ('showDirectoryPicker' in window || 'showSaveFilePicker' in window) {
                 directoryPickerSection.classList.remove('hidden');
                 iframeOpenNotice.classList.add('hidden');
+                shareBackupBtn.classList.add('hidden');
                 selectedFolderName.textContent = selectedDirHandle ? `📁 ${selectedDirHandle.name}` : '저장 시 탐색기에서 폴더 직접 선택';
                 folderGuideText.textContent = '위 "폴더 변경"으로 미리 폴더를 지정하거나, 바로 "저장하기"를 누르면 탐색기 창에서 폴더를 고를 수 있습니다.';
             } else {
                 directoryPickerSection.classList.add('hidden');
                 iframeOpenNotice.classList.add('hidden');
+                shareBackupBtn.classList.add('hidden');
                 folderGuideText.textContent = '입력한 파일 이름으로 브라우저의 기본 다운로드 폴더에 저장됩니다.';
             }
 
@@ -1163,32 +1172,60 @@
             if (e.key === 'Escape') closeBackupModal();
         });
 
-        confirmBackupBtn.addEventListener('click', async () => {
-            if (playlist.length === 0) return;
-
-            // 파일명 정제 (특수문자 제거 및 .txt 확장자 보장)
+        // 백업 JSON 데이터 및 파일명 생성 헬퍼
+        function buildBackupPayload() {
             let rawName = backupFilenameInput.value.trim() || 'default_playlist';
             rawName = rawName.replace(/\.txt$/i, '').replace(/[\\/:*?"<>|]/g, '_');
             const fileName = `${rawName}.txt`;
+            const backupData = {
+                app: 'WebMp3Player',
+                version: 3,
+                isShuffle,
+                volume: parseFloat(volumeSlider.value),
+                tracks: playlist.map(t => ({
+                    id: t.id,
+                    name: t.name,
+                    type: t.type || 'audio/mpeg',
+                    data: arrayBufferToBase64(t.buffer)
+                }))
+            };
+            const jsonString = JSON.stringify(backupData);
+            const blob = new Blob([jsonString], { type: 'text/plain;charset=utf-8' });
+            return { rawName, fileName, blob };
+        }
+
+        // 모바일 전용: 카카오톡/구글 드라이브 등으로 보낼 때 사용하는 앱 공유 버튼
+        shareBackupBtn.addEventListener('click', async () => {
+            if (playlist.length === 0) return;
+            const { rawName, fileName, blob } = buildBackupPayload();
+            closeBackupModal();
+            try {
+                const file = new File([blob], fileName, { type: 'text/plain' });
+                if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                    await navigator.share({
+                        files: [file],
+                        title: rawName
+                    });
+                    showToast(`'${fileName}' 공유가 완료되었습니다.`);
+                } else {
+                    showToast('현재 브라우저에서는 앱 공유를 지원하지 않습니다.');
+                }
+            } catch (err) {
+                if (err.name !== 'AbortError') {
+                    showToast('공유 중 오류가 발생했습니다.');
+                }
+            }
+        });
+
+        confirmBackupBtn.addEventListener('click', async () => {
+            if (playlist.length === 0) return;
+
+            const { fileName, blob } = buildBackupPayload();
 
             closeBackupModal();
-            showToast('백업 파일을 생성하고 있습니다...');
+            showToast('백업 파일을 저장하고 있습니다...');
 
             try {
-                const backupData = {
-                    app: 'WebMp3Player',
-                    version: 3,
-                    isShuffle,
-                    volume: parseFloat(volumeSlider.value),
-                    tracks: playlist.map(t => ({
-                        id: t.id,
-                        name: t.name,
-                        type: t.type || 'audio/mpeg',
-                        data: arrayBufferToBase64(t.buffer)
-                    }))
-                };
-                const jsonString = JSON.stringify(backupData);
-                const blob = new Blob([jsonString], { type: 'text/plain;charset=utf-8' });
                 const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
                 // 0순위: 사용자가 '폴더 변경'으로 미리 폴더를 지정한 경우 해당 폴더에 즉시 저장
@@ -1226,18 +1263,7 @@
                     }
                 }
 
-                // 2순위 (모바일 기기): Web Share API로 공유 시트 -> "파일에 저장"을 통해 폴더 지정
-                const file = new File([blob], fileName, { type: 'text/plain' });
-                if (isMobile && navigator.canShare && navigator.canShare({ files: [file] })) {
-                    await navigator.share({
-                        files: [file],
-                        title: rawName
-                    });
-                    showToast(`'${fileName}' 공유/저장이 완료되었습니다.`);
-                    return;
-                }
-
-                // 3순위 (폴백): 기본 다운로드 실행
+                // 2순위 (모바일 기기 및 일반 브라우저): 기기의 기본 다운로드(Download) 폴더에 직접 저장
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement('a');
                 a.style.display = 'none';
@@ -1249,7 +1275,9 @@
                     document.body.removeChild(a);
                     URL.revokeObjectURL(url);
                 }, 1000);
-                showToast(`'${fileName}' 다운로드가 완료되었습니다.`);
+                showToast(isMobile 
+                    ? `'내 파일 → 다운로드' 폴더에 '${fileName}' 저장 완료!` 
+                    : `'${fileName}' 다운로드가 완료되었습니다.`);
             } catch (err) {
                 if (err.name !== 'AbortError') {
                     console.error('백업 오류:', err);
@@ -1398,7 +1426,7 @@
             }
         }
 
-        // 페이지 로드 시 저장된 상태 복원 실행
+        // 페이지 로드 시 저장된 상태 복원 실행 v10
         initApp();
     </script>
 </body>
