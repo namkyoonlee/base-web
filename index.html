@@ -326,8 +326,8 @@
         </div>
     </div>
 
-    <!-- 실제 오디오 재생을 위한 단일 HTML5 Audio 엘리먼트 (사용자 제스처 권한 유지용) -->
-    <audio id="audio-player" playsinline preload="auto"></audio>
+    <!-- 실제 오디오 재생을 위한 단일 HTML5 Audio 엘리먼트 (MediaSession 연동용) -->
+    <audio id="audio-player" playsinline loop></audio>
 
     <script>
         // Lucide 아이콘 초기화
@@ -395,39 +395,109 @@
         let draggedItemIndex = null;
         let toastTimeout = null;
         let savedSettings = null;
-        let currentBlobUrl = null;
-        let nextPrepared = { index: -1, url: null }; // 곡 재생 중 미리 생성해두는 다음 곡 Blob URL
-        let isPreparingNext = false;
-        let keepAliveCtx = null;
-        let keepAliveInterval = null;
 
-        function ensureAudioKeepAlive() {
-            try {
-                const AudioCtx = window.AudioContext || window.webkitAudioContext;
-                if (!AudioCtx) return;
-                if (!keepAliveCtx) {
-                    keepAliveCtx = new AudioCtx();
-                    const buffer = keepAliveCtx.createBuffer(1, keepAliveCtx.sampleRate, keepAliveCtx.sampleRate);
-                    const source = keepAliveCtx.createBufferSource();
-                    source.buffer = buffer;
-                    source.loop = true;
-                    const gain = keepAliveCtx.createGain();
-                    gain.gain.value = 0.0001;
-                    source.connect(gain);
-                    gain.connect(keepAliveCtx.destination);
-                    source.start(0);
+        // ==========================================
+        // Web Audio API 단일 연속 스트리밍 엔진 (모바일 백그라운드 슬립 완벽 차단)
+        // ==========================================
+        let audioCtx = null;
+        let gainNode = null;
+        let currentSourceNode = null;
+        let currentAudioBuffer = null;
+        let nextPreparedBuffer = { index: -1, buffer: null };
+        let isPreparingNext = false;
+        let playbackStartTime = 0; // AudioContext.currentTime 기준 시작 시점
+        let pauseOffset = 0;       // 일시정지 시 누적 재생 위치(초)
+        let progressTimer = null;
+        let silentAnchorUrl = null;
+
+        // MediaSession 잠금화면 제어를 유지하기 위한 초경량 무음 WAV 데이터 생성
+        function initSilentMediaAnchor() {
+            if (silentAnchorUrl) return;
+            // 1초짜리 8kHz 8-bit 모노 무음 WAV 헤더 + 데이터
+            const sampleRate = 8000;
+            const numSamples = sampleRate;
+            const buffer = new ArrayBuffer(44 + numSamples);
+            const view = new DataView(buffer);
+            const writeStr = (offset, str) => {
+                for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+            };
+            writeStr(0, 'RIFF');
+            view.setUint32(4, 36 + numSamples, true);
+            writeStr(8, 'WAVE');
+            writeStr(12, 'fmt ');
+            view.setUint32(16, 16, true);
+            view.setUint16(20, 1, true);
+            view.setUint16(22, 1, true);
+            view.setUint32(24, sampleRate, true);
+            view.setUint32(28, sampleRate, true);
+            view.setUint16(32, 1, true);
+            view.setUint16(34, 8, true);
+            writeStr(36, 'data');
+            view.setUint32(40, numSamples, true);
+            for (let i = 0; i < numSamples; i++) view.setUint8(44 + i, 128);
+
+            const blob = new Blob([buffer], { type: 'audio/wav' });
+            silentAnchorUrl = URL.createObjectURL(blob);
+            audio.src = silentAnchorUrl;
+            audio.volume = 0.01;
+        }
+
+        function ensureAudioContext() {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!audioCtx) {
+                audioCtx = new AudioCtx();
+                gainNode = audioCtx.createGain();
+                gainNode.gain.value = parseFloat(volumeSlider.value);
+                gainNode.connect(audioCtx.destination);
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume().catch(() => {});
+            }
+            initSilentMediaAnchor();
+        }
+
+        function getCurrentPlaybackPosition() {
+            if (!currentAudioBuffer) return 0;
+            if (!isPlaying || !audioCtx) return pauseOffset;
+            const elapsed = audioCtx.currentTime - playbackStartTime;
+            return Math.min(Math.max(0, elapsed), currentAudioBuffer.duration);
+        }
+
+        function stopCurrentSourceNode() {
+            if (currentSourceNode) {
+                try {
+                    currentSourceNode.onended = null;
+                    currentSourceNode.stop();
+                    currentSourceNode.disconnect();
+                } catch (e) {}
+                currentSourceNode = null;
+            }
+        }
+
+        function startProgressLoop() {
+            if (progressTimer) clearInterval(progressTimer);
+            progressTimer = setInterval(() => {
+                if (!isPlaying || !currentAudioBuffer) return;
+                const pos = getCurrentPlaybackPosition();
+                const dur = currentAudioBuffer.duration;
+                if (dur > 0) {
+                    progressBar.value = (pos / dur) * 100;
+                    currentTimeEl.textContent = formatTime(pos);
+
+                    if ('mediaSession' in navigator && 'setPositionState' in navigator.mediaSession) {
+                        try {
+                            navigator.mediaSession.setPositionState({
+                                duration: dur,
+                                playbackRate: 1,
+                                position: Math.min(pos, dur)
+                            });
+                        } catch (e) {}
+                    }
                 }
-                if (keepAliveCtx.state === 'suspended') {
-                    keepAliveCtx.resume();
+                if (nextPreparedBuffer.index === -1 && !isPreparingNext) {
+                    prepareNextTrackBuffer();
                 }
-                if (!keepAliveInterval) {
-                    keepAliveInterval = setInterval(() => {
-                        if (isPlaying && keepAliveCtx && keepAliveCtx.state === 'suspended') {
-                            keepAliveCtx.resume().catch(() => {});
-                        }
-                    }, 3000);
-                }
-            } catch (e) {}
+            }, 400);
         }
 
         // ==========================================
@@ -925,21 +995,16 @@
         });
 
         function clearPreparedNext() {
-            if (nextPrepared.url) {
-                URL.revokeObjectURL(nextPrepared.url);
-            }
-            nextPrepared = { index: -1, url: null };
+            nextPreparedBuffer = { index: -1, buffer: null };
         }
 
         function resetPlayer() {
+            stopCurrentSourceNode();
             audio.pause();
-            audio.removeAttribute('src');
-            audio.load();
-            if (currentBlobUrl) {
-                URL.revokeObjectURL(currentBlobUrl);
-                currentBlobUrl = null;
-            }
+            if (progressTimer) clearInterval(progressTimer);
             clearPreparedNext();
+            currentAudioBuffer = null;
+            pauseOffset = 0;
             currentIndex = -1;
             isPlaying = false;
             updatePlayPauseUI();
@@ -954,7 +1019,7 @@
         }
 
         // ==========================================
-        // 6. 재생 제어 및 단일 오디오 동기 전환 로직 (모바일 백그라운드 최적화)
+        // 6. Web Audio API 단일 파이프라인 연속 재생 로직
         // ==========================================
         function getNextTrackIndex() {
             if (playlist.length === 0) return -1;
@@ -969,64 +1034,95 @@
             return (currentIndex + 1) % playlist.length;
         }
 
-        // 현재 곡이 재생되는 동안 다음 곡의 Blob URL을 미리 생성해두어 ended 시 await 없이 즉시 전환
-        async function prepareNextTrackUrl() {
+        // 현재 곡이 재생되는 동안 다음 곡을 미리 PCM AudioBuffer로 디코딩해 대기
+        async function prepareNextTrackBuffer() {
             if (isPreparingNext || playlist.length === 0) return;
             const nextIdx = getNextTrackIndex();
-            if (nextIdx === -1 || nextPrepared.index === nextIdx) return;
+            if (nextIdx === -1 || nextPreparedBuffer.index === nextIdx) return;
 
             isPreparingNext = true;
             try {
+                ensureAudioContext();
                 const track = playlist[nextIdx];
                 const bytes = await getTrackBytesFromDB(track.id);
                 if (bytes) {
-                    clearPreparedNext();
-                    const blob = new Blob([bytes], { type: track.type || 'audio/mpeg' });
-                    nextPrepared = {
+                    const arrayBuf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+                    const decoded = await audioCtx.decodeAudioData(arrayBuf);
+                    nextPreparedBuffer = {
                         index: nextIdx,
-                        url: URL.createObjectURL(blob)
+                        buffer: decoded
                     };
                 }
             } catch (e) {
-                console.warn('다음 곡 사전 준비 지연:', e);
+                console.warn('다음 곡 사전 디코딩 지연:', e);
             } finally {
                 isPreparingNext = false;
             }
         }
 
-        // 미리 준비된 URL이 있을 때 0ms 동기식으로 즉시 트랙 전환 (백그라운드 슬립 차단)
-        function switchToPreparedTrackSync(targetIndex, url) {
-            if (currentBlobUrl) {
-                URL.revokeObjectURL(currentBlobUrl);
-            }
-            currentBlobUrl = url;
-            nextPrepared = { index: -1, url: null };
+        // 준비된 AudioBuffer를 기존 AudioContext에 0ms 만에 즉시 연결해 재생 (OS 미디어 세션 유지)
+        function startBufferPlayback(targetIndex, audioBuffer, offsetSeconds = 0) {
+            ensureAudioContext();
+            stopCurrentSourceNode();
 
             currentIndex = targetIndex;
-            audio.src = currentBlobUrl;
-            audio.load();
+            currentAudioBuffer = audioBuffer;
+            pauseOffset = offsetSeconds;
 
+            const source = audioCtx.createBufferSource();
+            source.buffer = audioBuffer;
+            source.connect(gainNode);
+
+            const trackSnapshotIndex = targetIndex;
+            source.onended = () => {
+                // 자연 종료된 경우에만 다음 곡으로 즉시 전환
+                if (isPlaying && currentIndex === trackSnapshotIndex) {
+                    const elapsed = audioCtx.currentTime - playbackStartTime;
+                    if (elapsed >= audioBuffer.duration - 0.35) {
+                        playNextTrack();
+                    }
+                }
+            };
+
+            currentSourceNode = source;
+            playbackStartTime = audioCtx.currentTime - offsetSeconds;
+            source.start(0, offsetSeconds);
+
+            isPlaying = true;
             const track = playlist[currentIndex];
             currentTitleEl.textContent = track.name;
             currentStatusEl.textContent = isShuffle ? '랜덤 재생 중...' : '순차 재생 중...';
+            totalDurationEl.textContent = formatTime(audioBuffer.duration);
+            progressBar.value = audioBuffer.duration > 0 ? (offsetSeconds / audioBuffer.duration) * 100 : 0;
+            currentTimeEl.textContent = formatTime(offsetSeconds);
+
+            // 잠금화면 미디어 세션 유지
+            audio.play().catch(() => {});
+            updatePlayPauseUI();
             updateMediaSession();
-            playAudio();
+            if ('mediaSession' in navigator) {
+                navigator.mediaSession.playbackState = 'playing';
+            }
+
+            startProgressLoop();
             savePlayerSettings();
             renderPlaylist();
-            // 전환 직후 바로 그 다음 곡도 미리 준비
-            prepareNextTrackUrl();
+            prepareNextTrackBuffer();
         }
 
         async function loadTrack(index, autoPlay = true) {
             if (index < 0 || index >= playlist.length) return;
 
-            // 이미 메모리에 다음 곡 Blob URL이 준비되어 있다면 IndexedDB 대기 없이 즉시 동기 전환
-            if (autoPlay && nextPrepared.index === index && nextPrepared.url) {
-                switchToPreparedTrackSync(index, nextPrepared.url);
+            // 이미 디코딩 완료된 다음 곡 버퍼가 있다면 IndexedDB/디코딩 대기 없이 0ms 즉시 재생
+            if (autoPlay && nextPreparedBuffer.index === index && nextPreparedBuffer.buffer) {
+                const readyBuf = nextPreparedBuffer.buffer;
+                nextPreparedBuffer = { index: -1, buffer: null };
+                startBufferPlayback(index, readyBuf, 0);
                 return;
             }
 
             clearPreparedNext();
+            ensureAudioContext();
             const track = playlist[index];
             const bytes = await getTrackBytesFromDB(track.id);
             if (!bytes) {
@@ -1034,29 +1130,35 @@
                 return;
             }
 
-            if (currentBlobUrl) {
-                URL.revokeObjectURL(currentBlobUrl);
-            }
-            const blob = new Blob([bytes], { type: track.type || 'audio/mpeg' });
-            currentBlobUrl = URL.createObjectURL(blob);
+            try {
+                const arrayBuf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+                const decoded = await audioCtx.decodeAudioData(arrayBuf);
 
-            currentIndex = index;
-            audio.src = currentBlobUrl;
-            audio.load();
-
-            currentTitleEl.textContent = track.name;
-            currentStatusEl.textContent = autoPlay ? '재생 중...' : '일시정지됨';
-            savePlayerSettings();
-            updateMediaSession();
-            
-            if (autoPlay) {
-                playAudio();
-                prepareNextTrackUrl();
-            } else {
-                isPlaying = false;
-                updatePlayPauseUI();
+                if (autoPlay) {
+                    startBufferPlayback(index, decoded, 0);
+                } else {
+                    stopCurrentSourceNode();
+                    currentIndex = index;
+                    currentAudioBuffer = decoded;
+                    pauseOffset = 0;
+                    isPlaying = false;
+                    currentTitleEl.textContent = track.name;
+                    currentStatusEl.textContent = '일시정지됨';
+                    totalDurationEl.textContent = formatTime(decoded.duration);
+                    currentTimeEl.textContent = '00:00';
+                    progressBar.value = 0;
+                    updatePlayPauseUI();
+                    updateMediaSession();
+                    savePlayerSettings();
+                    renderPlaylist();
+                }
+            } catch (err) {
+                console.error('오디오 디코딩 오류:', err);
+                showToast('해당 음원 파일을 디코딩할 수 없어 다음 곡으로 넘어갑니다.');
+                if (autoPlay && playlist.length > 1) {
+                    setTimeout(() => playNextTrack(), 300);
+                }
             }
-            renderPlaylist();
         }
 
         window.selectAndPlay = function(index) {
@@ -1068,44 +1170,20 @@
                 showToast('먼저 MP3 파일을 업로드해주세요.');
                 return;
             }
-            if (currentIndex === -1) {
-                loadTrack(0, true);
+            if (currentIndex === -1 || !currentAudioBuffer) {
+                loadTrack(currentIndex === -1 ? 0 : currentIndex, true);
                 return;
             }
-            ensureAudioKeepAlive();
-            audio.play().then(() => {
-                isPlaying = true;
-                currentStatusEl.textContent = isShuffle ? '랜덤 재생 중...' : '순차 재생 중...';
-                updatePlayPauseUI();
-                updateMediaSession();
-                if ('mediaSession' in navigator) {
-                    navigator.mediaSession.playbackState = 'playing';
-                }
-                prepareNextTrackUrl();
-                renderPlaylist();
-            }).catch(err => {
-                console.warn('재생 재시도 중:', err);
-                setTimeout(() => {
-                    audio.play().then(() => {
-                        isPlaying = true;
-                        currentStatusEl.textContent = isShuffle ? '랜덤 재생 중...' : '순차 재생 중...';
-                        updatePlayPauseUI();
-                        if ('mediaSession' in navigator) {
-                            navigator.mediaSession.playbackState = 'playing';
-                        }
-                        prepareNextTrackUrl();
-                        renderPlaylist();
-                    }).catch(() => {
-                        isPlaying = false;
-                        updatePlayPauseUI();
-                        showToast('오디오 재생이 일시 중지되었습니다. 재생 버튼을 눌러주세요.');
-                    });
-                }, 200);
-            });
+            ensureAudioContext();
+            startBufferPlayback(currentIndex, currentAudioBuffer, pauseOffset);
         }
 
         function pauseAudio() {
+            if (!isPlaying) return;
+            pauseOffset = getCurrentPlaybackPosition();
+            stopCurrentSourceNode();
             audio.pause();
+            if (progressTimer) clearInterval(progressTimer);
             isPlaying = false;
             currentStatusEl.textContent = '일시정지됨';
             if ('mediaSession' in navigator) {
@@ -1137,9 +1215,12 @@
 
         function playNextTrack() {
             if (playlist.length === 0) return;
-            // 미리 준비된 다음 곡이 있으면 0ms 동기 전환 (백그라운드 슬립 차단)
-            if (nextPrepared.index !== -1 && nextPrepared.url) {
-                switchToPreparedTrackSync(nextPrepared.index, nextPrepared.url);
+            // 미리 디코딩된 다음 곡이 있으면 0ms 동기 전환 (백그라운드 슬립 완벽 차단)
+            if (nextPreparedBuffer.index !== -1 && nextPreparedBuffer.buffer) {
+                const idx = nextPreparedBuffer.index;
+                const buf = nextPreparedBuffer.buffer;
+                nextPreparedBuffer = { index: -1, buffer: null };
+                startBufferPlayback(idx, buf, 0);
                 return;
             }
             const nextIndex = getNextTrackIndex();
@@ -1149,8 +1230,14 @@
         function playPrevTrack() {
             if (playlist.length === 0) return;
 
-            if (audio.currentTime > 3) {
-                audio.currentTime = 0;
+            if (getCurrentPlaybackPosition() > 3 && currentAudioBuffer) {
+                if (isPlaying) {
+                    startBufferPlayback(currentIndex, currentAudioBuffer, 0);
+                } else {
+                    pauseOffset = 0;
+                    progressBar.value = 0;
+                    currentTimeEl.textContent = '00:00';
+                }
                 return;
             }
 
@@ -1169,46 +1256,9 @@
         nextBtn.addEventListener('click', playNextTrack);
         prevBtn.addEventListener('click', playPrevTrack);
 
-        audio.addEventListener('ended', () => {
-            playNextTrack();
-        });
-
-        audio.addEventListener('error', () => {
-            if (isPlaying && playlist.length > 0) {
-                setTimeout(() => playNextTrack(), 250);
-            }
-        });
-
-        audio.addEventListener('timeupdate', () => {
-            if (!isNaN(audio.duration) && audio.duration > 0) {
-                const progressPercent = (audio.currentTime / audio.duration) * 100;
-                progressBar.value = progressPercent;
-                currentTimeEl.textContent = formatTime(audio.currentTime);
-
-                // OS 미디어 세션에 현재 재생 위치 지속 보고 (백그라운드 활성 상태 유지)
-                if ('mediaSession' in navigator && 'setPositionState' in navigator.mediaSession) {
-                    try {
-                        navigator.mediaSession.setPositionState({
-                            duration: audio.duration,
-                            playbackRate: audio.playbackRate || 1,
-                            position: audio.currentTime
-                        });
-                    } catch (e) {}
-                }
-
-                if (isPlaying && nextPrepared.index === -1 && !isPreparingNext) {
-                    prepareNextTrackUrl();
-                }
-            }
-        });
-
-        audio.addEventListener('loadedmetadata', () => {
-            totalDurationEl.textContent = formatTime(audio.duration);
-        });
-
         document.addEventListener('visibilitychange', () => {
-            if (!document.hidden && isPlaying && audio.paused && playlist.length > 0) {
-                playAudio();
+            if (!document.hidden && isPlaying && audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume().catch(() => {});
             }
         });
 
@@ -1218,7 +1268,7 @@
             savePlayerSettings();
             if (isPlaying) {
                 currentStatusEl.textContent = isShuffle ? '랜덤 재생 중...' : '순차 재생 중...';
-                prepareNextTrackUrl();
+                prepareNextTrackBuffer();
             }
             showToast(isShuffle ? '랜덤 재생 모드가 켜졌습니다.' : '순차 재생 모드로 전환되었습니다.');
         });
@@ -1226,30 +1276,42 @@
         // ==========================================
         // 7. 프로그레스 바 및 볼륨 제어
         // ==========================================
+        let isMuted = false;
+
         progressBar.addEventListener('input', () => {
-            if (!isNaN(audio.duration)) {
-                const seekTime = (progressBar.value / 100) * audio.duration;
-                audio.currentTime = seekTime;
+            if (currentAudioBuffer && currentAudioBuffer.duration > 0) {
+                const seekTime = (progressBar.value / 100) * currentAudioBuffer.duration;
+                pauseOffset = seekTime;
+                currentTimeEl.textContent = formatTime(seekTime);
+                if (isPlaying) {
+                    startBufferPlayback(currentIndex, currentAudioBuffer, seekTime);
+                }
             }
         });
 
         volumeSlider.addEventListener('input', (e) => {
             const vol = parseFloat(e.target.value);
-            audio.volume = vol;
-            audio.muted = false;
+            isMuted = false;
+            if (gainNode) {
+                gainNode.gain.value = vol;
+            }
             updateVolumeIcon();
             savePlayerSettings();
         });
 
         muteBtn.addEventListener('click', () => {
-            audio.muted = !audio.muted;
+            isMuted = !isMuted;
+            if (gainNode) {
+                gainNode.gain.value = isMuted ? 0 : parseFloat(volumeSlider.value);
+            }
             updateVolumeIcon();
         });
 
         function updateVolumeIcon() {
-            if (audio.muted || audio.volume === 0) {
+            const vol = parseFloat(volumeSlider.value);
+            if (isMuted || vol === 0) {
                 volumeIcon.setAttribute('data-lucide', 'volume-x');
-            } else if (audio.volume < 0.5) {
+            } else if (vol < 0.5) {
                 volumeIcon.setAttribute('data-lucide', 'volume-1');
             } else {
                 volumeIcon.setAttribute('data-lucide', 'volume-2');
@@ -1542,7 +1604,9 @@
 
         async function loadSavedPreset(preset) {
             if (!preset || !preset.tracks) return;
+            stopCurrentSourceNode();
             audio.pause();
+            if (progressTimer) clearInterval(progressTimer);
             isPlaying = false;
             clearPreparedNext();
 
@@ -1589,9 +1653,11 @@
                 const text = await file.text();
                 const parsed = JSON.parse(text);
                 if (!parsed.tracks || !Array.isArray(parsed.tracks)) {
-                    throw new Error('유효하지 않은 백업 파일');
+                    throw new Error('Invalid format');
                 }
+                stopCurrentSourceNode();
                 audio.pause();
+                if (progressTimer) clearInterval(progressTimer);
                 isPlaying = false;
                 clearPreparedNext();
                 const importedBytesMap = new Map();
@@ -1629,7 +1695,7 @@
         });
 
         // ==========================================
-        // 9. 앱 시작 시 이전 플레이리스트 및 상태 복원 V15
+        // 9. 앱 시작 시 이전 플레이리스트 및 상태 복원 V16
         // ==========================================
         async function initApp() {
             await requestPersistentStorage();
@@ -1639,7 +1705,7 @@
             if (savedSettings) {
                 if (typeof savedSettings.volume === 'number') {
                     volumeSlider.value = savedSettings.volume;
-                    audio.volume = savedSettings.volume;
+                    if (gainNode) gainNode.gain.value = savedSettings.volume;
                 }
                 if (typeof savedSettings.isShuffle === 'boolean') {
                     isShuffle = savedSettings.isShuffle;
