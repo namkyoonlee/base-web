@@ -203,13 +203,12 @@
                     </label>
                     <input type="file" id="import-backup" accept=".txt,.json,text/plain" class="hidden">
 
-                    <!-- 요구사항 1: MP3 파일 업로드 -->
-                    <label for="file-upload" class="cursor-pointer px-3.5 sm:px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-medium rounded-xl shadow-md shadow-indigo-600/20 transition flex items-center gap-1.5 sm:gap-2 active:scale-95">
+                    <!-- 요구사항 1: MP3 파일 업로드 (안드로이드 미디어 피커 우회를 위해 JS에서 showOpenFilePicker 우선 호출) -->
+                    <button type="button" id="add-mp3-btn" class="cursor-pointer px-3.5 sm:px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-medium rounded-xl shadow-md shadow-indigo-600/20 transition flex items-center gap-1.5 sm:gap-2 active:scale-95">
                         <i data-lucide="upload" class="w-4 h-4"></i>
                         <span>MP3 추가</span>
-                    </label>
-                    <!-- 파일열기 아이콘과 동일한 문서 MIME 타입을 지정해 안드로이드 미디어 피커(사진 및 동영상)를 우회하고 바로 파일 탐색기 호출 -->
-                    <input type="file" id="file-upload" accept=".txt,.json,text/plain" multiple class="hidden">
+                    </button>
+                    <input type="file" id="file-upload" accept=".txt,.json,text/plain" class="hidden">
                 </div>
             </div>
 
@@ -322,6 +321,7 @@
         // 1. DOM 요소 참조 및 전역 상태 초기화
         // ==========================================
         const audio = document.getElementById('audio-player');
+        const addMp3Btn = document.getElementById('add-mp3-btn');
         const fileUpload = document.getElementById('file-upload');
         const dropZone = document.getElementById('drop-zone');
         const emptyState = document.getElementById('empty-state');
@@ -589,6 +589,28 @@
         fileUpload.addEventListener('change', (e) => {
             handleFiles(e.target.files);
             e.target.value = ''; // 동일 파일 재업로드 가능하도록 초기화
+        });
+
+        // 안드로이드 크롬에서 '사진 및 동영상' 중간 화면을 건너뛰고 바로 파일 탐색기(다중 선택) 호출
+        addMp3Btn.addEventListener('click', async () => {
+            if ('showOpenFilePicker' in window) {
+                try {
+                    const handles = await window.showOpenFilePicker({
+                        multiple: true,
+                        types: [{
+                            description: '오디오 / MP3 파일',
+                            accept: { 'audio/*': ['.mp3', '.m4a', '.wav', '.ogg', '.aac', '.flac'] }
+                        }]
+                    });
+                    const files = await Promise.all(handles.map(h => h.getFile()));
+                    await handleFiles(files);
+                    return;
+                } catch (err) {
+                    if (err.name === 'AbortError') return; // 사용자가 탐색기 취소 시 종료
+                    // iframe 등 보안 제한 시 아래 기본 input으로 폴백
+                }
+            }
+            fileUpload.click();
         });
 
         // 외부 파일 드래그 앤 드롭 업로드 지원
@@ -1373,7 +1395,7 @@
             }
         }
 
-        // 페이지 로드 시 저장된 상태 복원 실행 ==
+        // 페이지 로드 시 저장된 상태 복원 실행
         initApp();
     </script>
 </body>
