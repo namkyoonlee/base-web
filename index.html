@@ -208,7 +208,8 @@
                         <i data-lucide="upload" class="w-4 h-4"></i>
                         <span>MP3 추가</span>
                     </label>
-                    <input type="file" id="file-upload" accept=".mp3,audio/mpeg,audio/*" multiple class="hidden">
+                    <!-- accept 제한을 풀어 안드로이드에서 '작업 선택/사진 및 동영상' 단계를 건너뛰고 바로 파일 탐색기로 직행 -->
+                    <input type="file" id="file-upload" multiple class="hidden">
                 </div>
             </div>
 
