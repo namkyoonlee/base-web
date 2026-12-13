@@ -178,7 +178,7 @@
         <!-- 오른쪽(모바일 하단): 플레이리스트 관리 영역 -->
         <div class="w-full md:w-7/12 p-4 sm:p-8 flex flex-col h-[380px] sm:h-[450px] md:h-[580px]">
             <!-- 헤더 & 파일 업로드 버튼 -->
-            <div class="flex items-center justify-between gap-2 mb-3 sm:mb-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3 sm:mb-4">
                 <div class="min-w-0">
                     <h1 class="text-lg sm:text-xl font-bold text-white flex items-center gap-2">
                         <i data-lucide="list-music" class="w-5 h-5 text-indigo-400 shrink-0"></i>
@@ -187,24 +187,25 @@
                     <p class="text-[11px] sm:text-xs text-slate-400 mt-0.5 truncate">핸들을 드래그하거나 버튼으로 순서를 변경하세요</p>
                 </div>
 
-                <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                    <button id="clear-all-btn" class="px-2.5 py-2.5 text-xs font-medium text-rose-400 hover:text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 rounded-xl transition active:scale-95 hidden">
-                        전체 삭제
+                <div class="flex items-center gap-1.5 sm:gap-2 shrink-0 ml-auto">
+                    <button id="clear-all-btn" class="px-2.5 py-2 text-xs font-medium text-rose-400 hover:text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 rounded-xl transition active:scale-95 hidden">
+                        비우기
                     </button>
-                    <!-- 플레이리스트 백업/복원 버튼 (구글 사이트 등 샌드박스 환경 대비) -->
-                    <button id="load-default-btn" class="p-2.5 text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl transition active:scale-95 hidden" title="기본 리스트(default_playlist.txt) 불러오기">
-                        <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                    <!-- 이름 붙여 플레이리스트 저장 버튼 (항상 표시) -->
+                    <button id="export-btn" class="px-2.5 sm:px-3 py-2 text-xs font-medium text-indigo-200 hover:text-white bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl transition active:scale-95 flex items-center gap-1.5" title="현재 목록에 이름 붙여 저장">
+                        <i data-lucide="bookmark-plus" class="w-4 h-4 text-indigo-400"></i>
+                        <span>저장</span>
                     </button>
-                    <button id="export-btn" class="p-2.5 text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl transition active:scale-95 hidden" title="플레이리스트 백업 저장/공유">
-                        <i data-lucide="share" class="w-4 h-4"></i>
+                    <!-- 저장된 플레이리스트 목록 보기/불러오기 버튼 -->
+                    <button id="open-library-btn" class="px-2.5 sm:px-3 py-2 text-xs font-medium text-slate-200 hover:text-white bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl transition active:scale-95 relative flex items-center gap-1.5" title="저장된 플레이리스트 선택/불러오기">
+                        <i data-lucide="folder-heart" class="w-4 h-4 text-pink-400"></i>
+                        <span>보관함</span>
+                        <span id="saved-count-badge" class="hidden min-w-[18px] h-[18px] px-1 bg-indigo-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center">0</span>
                     </button>
-                    <label for="import-backup" class="cursor-pointer p-2.5 text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl transition active:scale-95" title="백업 파일 불러오기">
-                        <i data-lucide="folder-open" class="w-4 h-4"></i>
-                    </label>
                     <input type="file" id="import-backup" accept=".txt,.json,text/plain" class="hidden">
 
                     <!-- 요구사항 1: MP3 파일 업로드 (안드로이드 미디어 피커 우회를 위해 JS에서 showOpenFilePicker 우선 호출) -->
-                    <button type="button" id="add-mp3-btn" class="cursor-pointer px-3.5 sm:px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-medium rounded-xl shadow-md shadow-indigo-600/20 transition flex items-center gap-1.5 sm:gap-2 active:scale-95">
+                    <button type="button" id="add-mp3-btn" class="cursor-pointer px-3 sm:px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-medium rounded-xl shadow-md shadow-indigo-600/20 transition flex items-center gap-1.5 active:scale-95">
                         <i data-lucide="upload" class="w-4 h-4"></i>
                         <span>MP3 추가</span>
                     </button>
@@ -233,17 +234,13 @@
 
                 <!-- 동적으로 생성되는 곡 리스트 -->
                 <ul id="playlist-container" class="space-y-2 hidden pb-2"></ul>
-            </div>
-        </div>
-    </div>
-
-    <!-- 백업 파일 이름 및 폴더 지정 저장 모달 -->
+    <!-- 플레이리스트 이름 지정 저장 모달 -->
     <div id="backup-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
         <div class="w-full max-w-sm bg-slate-900 border border-slate-700 rounded-2xl p-5 shadow-2xl">
             <div class="flex items-center justify-between mb-3">
                 <h3 class="text-base font-bold text-white flex items-center gap-2">
-                    <i data-lucide="save" class="w-4 h-4 text-indigo-400"></i>
-                    <span>플레이리스트 백업 저장</span>
+                    <i data-lucide="bookmark-plus" class="w-4 h-4 text-indigo-400"></i>
+                    <span>플레이리스트 이름 붙여 저장</span>
                 </h3>
                 <button id="close-backup-modal" class="p-1.5 text-slate-400 hover:text-white rounded-lg">
                     <i data-lucide="x" class="w-4 h-4"></i>
@@ -253,57 +250,67 @@
             <div class="space-y-3">
                 <div>
                     <label for="backup-filename-input" class="block text-xs font-medium text-slate-300 mb-1.5">
-                        저장할 파일 이름
+                        플레이리스트 이름
                     </label>
                     <div class="flex items-center bg-slate-800 border border-slate-600 rounded-xl px-3 focus-within:border-indigo-500">
                         <input type="text" id="backup-filename-input" 
                                class="w-full py-2.5 bg-transparent text-sm text-white focus:outline-none" 
-                               placeholder="default_playlist">
-                        <span class="text-xs text-slate-400 font-mono shrink-0 ml-1">.txt</span>
+                               placeholder="예: 출근길 음악, 잔잔한 발라드">
                     </div>
                 </div>
 
-                <!-- 저장 대상 폴더 지정 영역 -->
-                <div id="directory-picker-section" class="hidden">
-                    <label class="block text-xs font-medium text-slate-300 mb-1.5">
-                        저장할 폴더 위치
-                    </label>
-                    <div class="flex items-center justify-between gap-2 bg-slate-800 border border-slate-600 rounded-xl px-3 py-2">
-                        <div class="flex items-center gap-2 min-w-0">
-                            <i data-lucide="folder" class="w-4 h-4 text-indigo-400 shrink-0"></i>
-                            <span id="selected-folder-name" class="text-xs text-slate-200 truncate">기본 다운로드 폴더 (미지정)</span>
-                        </div>
-                        <button type="button" id="choose-folder-btn" class="px-2.5 py-1 text-[11px] font-medium bg-slate-700 hover:bg-slate-600 text-white rounded-lg shrink-0 transition">
-                            폴더 변경
-                        </button>
-                    </div>
-                </div>
-
-                <p id="folder-guide-text" class="text-[11px] text-slate-400 leading-relaxed bg-slate-800/60 p-2.5 rounded-xl border border-slate-700/50">
-                    저장 버튼을 누르면 기기의 폴더 선택 창(또는 공유 창)이 열려 원하는 폴더에 저장할 수 있습니다.
+                <p class="text-[11px] text-slate-400 leading-relaxed bg-slate-800/60 p-2.5 rounded-xl border border-slate-700/50">
+                    입력한 이름으로 앱 보관함에 저장되며, 우측 상단 <span class="text-indigo-300 font-medium">보관함 아이콘</span>에서 언제든 선택해 불러올 수 있습니다. (같은 이름 입력 시 덮어쓰기)
                 </p>
+            </div>
 
-                <!-- 구글 사이트(iframe) 환경에서 폴더 선택이 차단될 때 안내 버튼 -->
-                <div id="iframe-open-notice" class="hidden bg-amber-500/10 border border-amber-500/30 rounded-xl p-2.5 text-[11px] text-amber-200 space-y-2">
-                    <p>현재 페이지가 삽입(iframe) 프레임 안에서 실행 중이라 브라우저 보안상 폴더 선택 창이 차단됩니다.</p>
-                    <button type="button" id="open-standalone-btn" class="w-full py-1.5 px-3 bg-amber-500/20 hover:bg-amber-500/30 text-amber-100 font-medium rounded-lg flex items-center justify-center gap-1.5 transition">
-                        <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
-                        <span>새 탭에서 열어 폴더 지정하기</span>
+            <div class="flex items-center justify-between gap-2 mt-5">
+                <button id="download-file-btn" class="px-3 py-2 text-xs font-medium text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl transition flex items-center gap-1.5" title="다른 기기로 옮기기 위해 파일(.txt)로 내보내기">
+                    <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                    <span>파일 내보내기</span>
+                </button>
+                <div class="flex items-center gap-2">
+                    <button id="cancel-backup-btn" class="px-3.5 py-2 text-xs font-medium text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-xl transition">
+                        취소
+                    </button>
+                    <button id="confirm-backup-btn" class="px-4 py-2 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-500 rounded-xl shadow-md shadow-indigo-600/20 transition flex items-center gap-1.5">
+                        <i data-lucide="check" class="w-4 h-4"></i>
+                        <span>보관함에 저장</span>
                     </button>
                 </div>
             </div>
+        </div>
+    </div>
 
-            <div class="flex items-center justify-end gap-2 mt-5">
-                <button id="cancel-backup-btn" class="px-3.5 py-2 text-xs font-medium text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-xl transition">
-                    취소
+    <!-- 저장된 플레이리스트 선택/불러오기 모달 -->
+    <div id="library-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+        <div class="w-full max-w-md bg-slate-900 border border-slate-700 rounded-2xl p-5 shadow-2xl flex flex-col max-h-[85vh]">
+            <div class="flex items-center justify-between mb-3 shrink-0">
+                <h3 class="text-base font-bold text-white flex items-center gap-2">
+                    <i data-lucide="folder-heart" class="w-4 h-4 text-indigo-400"></i>
+                    <span>저장된 플레이리스트 보관함</span>
+                </h3>
+                <button id="close-library-modal" class="p-1.5 text-slate-400 hover:text-white rounded-lg">
+                    <i data-lucide="x" class="w-4 h-4"></i>
                 </button>
-                <button id="share-backup-btn" class="hidden px-3.5 py-2 text-xs font-medium text-indigo-300 hover:text-white bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 rounded-xl transition flex items-center gap-1.5">
-                    <i data-lucide="share-2" class="w-3.5 h-3.5"></i>
-                    <span>앱 공유</span>
-                </button>
-                <button id="confirm-backup-btn" class="px-4 py-2 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-500 rounded-xl shadow-md shadow-indigo-600/20 transition flex items-center gap-1.5">
-                    <i data-lucide="download" class="w-4 h-4"></i>
-                    <span>저장하기</span>
+            </div>
+
+            <p class="text-xs text-slate-400 mb-3 shrink-0">
+                불러올 플레이리스트를 선택하세요. 현재 재생 목록이 선택한 목록으로 전환됩니다.
+            </p>
+
+            <!-- 저장된 목록 컨테이너 -->
+            <div id="saved-playlists-list" class="flex-1 overflow-y-auto space-y-2 min-h-[140px] max-h-[340px] pr-1">
+                <!-- 동적 렌더링 -->
+            </div>
+
+            <div class="flex items-center justify-between gap-2 pt-4 mt-4 border-t border-slate-800 shrink-0">
+                <label for="import-backup" class="cursor-pointer px-3 py-2 text-xs font-medium text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl transition flex items-center gap-1.5">
+                    <i data-lucide="file-up" class="w-3.5 h-3.5 text-indigo-400"></i>
+                    <span>외부 파일(.txt) 불러오기</span>
+                </label>
+                <button id="close-library-footer-btn" class="px-4 py-2 text-xs font-medium text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-xl transition">
+                    닫기
                 </button>
             </div>
         </div>
@@ -317,11 +324,6 @@
         lucide.createIcons();
 
         // ==========================================
-        // 0. 디폴트 백업 파일 설정 (호스팅 시 같은 폴더 또는 외부 URL 지정)
-        // ==========================================
-        const DEFAULT_PLAYLIST_URL = './default_playlist.txt';
-
-        // ==========================================
         // 1. DOM 요소 참조 및 전역 상태 초기화
         // ==========================================
         const audio = document.getElementById('audio-player');
@@ -331,25 +333,24 @@
         const emptyState = document.getElementById('empty-state');
         const playlistContainer = document.getElementById('playlist-container');
         const clearAllBtn = document.getElementById('clear-all-btn');
-        const loadDefaultBtn = document.getElementById('load-default-btn');
         const exportBtn = document.getElementById('export-btn');
+        const openLibraryBtn = document.getElementById('open-library-btn');
+        const savedCountBadge = document.getElementById('saved-count-badge');
         const importBackupInput = document.getElementById('import-backup');
 
-        // 백업 저장 모달 요소
+        // 플레이리스트 이름 지정 저장 모달 요소
         const backupModal = document.getElementById('backup-modal');
         const backupFilenameInput = document.getElementById('backup-filename-input');
         const closeBackupModalBtn = document.getElementById('close-backup-modal');
         const cancelBackupBtn = document.getElementById('cancel-backup-btn');
-        const shareBackupBtn = document.getElementById('share-backup-btn');
+        const downloadFileBtn = document.getElementById('download-file-btn');
         const confirmBackupBtn = document.getElementById('confirm-backup-btn');
-        const folderGuideText = document.getElementById('folder-guide-text');
-        const directoryPickerSection = document.getElementById('directory-picker-section');
-        const selectedFolderName = document.getElementById('selected-folder-name');
-        const chooseFolderBtn = document.getElementById('choose-folder-btn');
-        const iframeOpenNotice = document.getElementById('iframe-open-notice');
-        const openStandaloneBtn = document.getElementById('open-standalone-btn');
 
-        let selectedDirHandle = null; // 사용자가 선택한 폴더 핸들 저장
+        // 저장된 플레이리스트 보관함 모달 요소
+        const libraryModal = document.getElementById('library-modal');
+        const closeLibraryModalBtn = document.getElementById('close-library-modal');
+        const closeLibraryFooterBtn = document.getElementById('close-library-footer-btn');
+        const savedPlaylistsListEl = document.getElementById('saved-playlists-list');
 
         // 재생 컨트롤 버튼 요소
         const playPauseBtn = document.getElementById('play-pause-btn');
@@ -405,9 +406,10 @@
         // 3. IndexedDB 및 설정 영구 저장 모듈
         // ==========================================
         const DB_NAME = 'WebMp3PlayerDB';
-        const DB_VERSION = 1;
+        const DB_VERSION = 2;
         const STORE_TRACKS = 'tracks';
         const STORE_SETTINGS = 'settings';
+        const STORE_SAVED_LISTS = 'saved_playlists';
 
         async function requestPersistentStorage() {
             if (navigator.storage && navigator.storage.persist) {
@@ -429,6 +431,9 @@
                     }
                     if (!db.objectStoreNames.contains(STORE_SETTINGS)) {
                         db.createObjectStore(STORE_SETTINGS, { keyPath: 'key' });
+                    }
+                    if (!db.objectStoreNames.contains(STORE_SAVED_LISTS)) {
+                        db.createObjectStore(STORE_SAVED_LISTS, { keyPath: 'name' });
                     }
                 };
                 request.onsuccess = (e) => resolve(e.target.result);
@@ -657,14 +662,12 @@
                 emptyState.classList.remove('hidden');
                 playlistContainer.classList.add('hidden');
                 clearAllBtn.classList.add('hidden');
-                exportBtn.classList.add('hidden');
                 return;
             }
 
             emptyState.classList.add('hidden');
             playlistContainer.classList.remove('hidden');
             clearAllBtn.classList.remove('hidden');
-            exportBtn.classList.remove('hidden');
             playlistContainer.innerHTML = '';
 
             playlist.forEach((track, index) => {
@@ -1061,7 +1064,7 @@
         }
 
         // ==========================================
-        // 8-1. 플레이리스트 백업 내보내기 / 불러오기 (PC & 모바일 100% 호환)
+        // 8-1. 이름 지정 플레이리스트 저장 및 선택 불러오기 (IndexedDB 보관함 + 파일 내보내기)
         // ==========================================
         function arrayBufferToBase64(buffer) {
             let binary = '';
@@ -1083,71 +1086,77 @@
             return bytes.buffer;
         }
 
-        // iframe 내부 실행 여부 판별
-        function isInIframe() {
+        // 저장된 플레이리스트 보관함 DB 함수들
+        async function getAllSavedPlaylists() {
             try {
-                return window.self !== window.top;
+                const db = await openDB();
+                return await new Promise((resolve) => {
+                    const tx = db.transaction(STORE_SAVED_LISTS, 'readonly');
+                    const req = tx.objectStore(STORE_SAVED_LISTS).getAll();
+                    req.onsuccess = () => {
+                        const list = req.result || [];
+                        list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+                        resolve(list);
+                    };
+                    req.onerror = () => resolve([]);
+                });
             } catch (e) {
-                return true;
+                return [];
             }
         }
 
-        // 사용자가 원하는 폴더를 직접 선택하는 함수 (showDirectoryPicker)
-        chooseFolderBtn.addEventListener('click', async () => {
-            if (!('showDirectoryPicker' in window)) {
-                showToast('현재 브라우저에서는 폴더 직접 선택을 지원하지 않습니다.');
+        async function saveNamedPlaylistToDB(listName) {
+            const db = await openDB();
+            const serializedTracks = playlist.map(t => ({
+                id: t.id,
+                name: t.name,
+                type: t.type || 'audio/mpeg',
+                bytes: t.buffer ? new Uint8Array(t.buffer) : null
+            }));
+
+            return await new Promise((resolve, reject) => {
+                const tx = db.transaction(STORE_SAVED_LISTS, 'readwrite');
+                tx.objectStore(STORE_SAVED_LISTS).put({
+                    name: listName,
+                    isShuffle,
+                    trackCount: serializedTracks.length,
+                    updatedAt: Date.now(),
+                    tracks: serializedTracks
+                });
+                tx.oncomplete = () => resolve(true);
+                tx.onerror = () => reject(tx.error);
+            });
+        }
+
+        async function deleteSavedPlaylistFromDB(listName) {
+            const db = await openDB();
+            return await new Promise((resolve) => {
+                const tx = db.transaction(STORE_SAVED_LISTS, 'readwrite');
+                tx.objectStore(STORE_SAVED_LISTS).delete(listName);
+                tx.oncomplete = () => resolve(true);
+                tx.onerror = () => resolve(false);
+            });
+        }
+
+        async function updateSavedBadge() {
+            const list = await getAllSavedPlaylists();
+            if (list.length > 0) {
+                savedCountBadge.textContent = list.length;
+                savedCountBadge.classList.remove('hidden');
+            } else {
+                savedCountBadge.classList.add('hidden');
+            }
+        }
+
+        // 이름 붙여 저장 모달 열기/닫기
+        function openBackupModal() {
+            if (playlist.length === 0) {
+                showToast('먼저 저장할 MP3 곡을 플레이리스트에 추가해주세요.');
                 return;
             }
-            try {
-                const dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
-                selectedDirHandle = dirHandle;
-                selectedFolderName.textContent = `📁 ${dirHandle.name}`;
-                showToast(`저장 폴더가 '${dirHandle.name}'(으)로 지정되었습니다.`);
-            } catch (err) {
-                if (err.name === 'SecurityError') {
-                    iframeOpenNotice.classList.remove('hidden');
-                    showToast('삽입 프레임 보안 제한으로 새 탭에서 열어야 폴더를 선택할 수 있습니다.');
-                } else if (err.name !== 'AbortError') {
-                    console.error('폴더 선택 오류:', err);
-                }
-            }
-        });
-
-        openStandaloneBtn.addEventListener('click', () => {
-            window.open(window.location.href, '_blank', 'noopener,noreferrer');
-        });
-
-        function openBackupModal() {
-            if (playlist.length === 0) return;
-            const defaultName = 'default_playlist';
-            backupFilenameInput.value = defaultName;
-            
-            const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-            const inIframe = isInIframe();
-
-            if (isMobile) {
-                directoryPickerSection.classList.add('hidden');
-                iframeOpenNotice.classList.add('hidden');
-                shareBackupBtn.classList.remove('hidden');
-                folderGuideText.textContent = '"저장하기"를 누르면 스마트폰의 [내 파일 → 다운로드(Download)] 폴더에 즉시 저장됩니다. (카톡/드라이브 전송은 "앱 공유" 이용)';
-            } else if (inIframe) {
-                // 구글 사이트 등 iframe 내부에서는 브라우저가 폴더 피커를 무조건 차단함
-                directoryPickerSection.classList.add('hidden');
-                iframeOpenNotice.classList.remove('hidden');
-                shareBackupBtn.classList.add('hidden');
-                folderGuideText.textContent = '현재 상태에서는 기본 다운로드 폴더에 지정한 이름으로 저장됩니다. 폴더를 바꾸려면 위 "새 탭에서 열기"를 이용하세요.';
-            } else if ('showDirectoryPicker' in window || 'showSaveFilePicker' in window) {
-                directoryPickerSection.classList.remove('hidden');
-                iframeOpenNotice.classList.add('hidden');
-                shareBackupBtn.classList.add('hidden');
-                selectedFolderName.textContent = selectedDirHandle ? `📁 ${selectedDirHandle.name}` : '저장 시 탐색기에서 폴더 직접 선택';
-                folderGuideText.textContent = '위 "폴더 변경"으로 미리 폴더를 지정하거나, 바로 "저장하기"를 누르면 탐색기 창에서 폴더를 고를 수 있습니다.';
-            } else {
-                directoryPickerSection.classList.add('hidden');
-                iframeOpenNotice.classList.add('hidden');
-                shareBackupBtn.classList.add('hidden');
-                folderGuideText.textContent = '입력한 파일 이름으로 브라우저의 기본 다운로드 폴더에 저장됩니다.';
-            }
+            const now = new Date();
+            const suggested = `내 플레이리스트 ${now.getMonth() + 1}/${now.getDate()}`;
+            backupFilenameInput.value = suggested;
 
             backupModal.classList.remove('hidden');
             backupModal.classList.add('flex');
@@ -1172,11 +1181,34 @@
             if (e.key === 'Escape') closeBackupModal();
         });
 
-        // 백업 JSON 데이터 및 파일명 생성 헬퍼
-        function buildBackupPayload() {
-            let rawName = backupFilenameInput.value.trim() || 'default_playlist';
+        // 1) 앱 내부 보관함에 지정된 이름으로 저장
+        confirmBackupBtn.addEventListener('click', async () => {
+            if (playlist.length === 0) return;
+            const listName = backupFilenameInput.value.trim();
+            if (!listName) {
+                showToast('저장할 플레이리스트 이름을 입력해주세요.');
+                backupFilenameInput.focus();
+                return;
+            }
+
+            closeBackupModal();
+            try {
+                await saveNamedPlaylistToDB(listName);
+                await updateSavedBadge();
+                showToast(`'${listName}' (${playlist.length}곡) 플레이리스트가 저장되었습니다.`);
+            } catch (err) {
+                console.error('플레이리스트 저장 오류:', err);
+                showToast('저장 중 오류가 발생했습니다. 용량을 확인해주세요.');
+            }
+        });
+
+        // 2) 외부 기기 이동용 파일(.txt) 다운로드 내보내기
+        downloadFileBtn.addEventListener('click', () => {
+            if (playlist.length === 0) return;
+            let rawName = backupFilenameInput.value.trim() || 'playlist';
             rawName = rawName.replace(/\.txt$/i, '').replace(/[\\/:*?"<>|]/g, '_');
             const fileName = `${rawName}.txt`;
+
             const backupData = {
                 app: 'WebMp3Player',
                 version: 3,
@@ -1189,111 +1221,182 @@
                     data: arrayBufferToBase64(t.buffer)
                 }))
             };
-            const jsonString = JSON.stringify(backupData);
-            const blob = new Blob([jsonString], { type: 'text/plain;charset=utf-8' });
-            return { rawName, fileName, blob };
+            const blob = new Blob([JSON.stringify(backupData)], { type: 'text/plain;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.style.display = 'none';
+            a.href = url;
+            a.download = fileName;
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(() => {
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+            }, 1000);
+            closeBackupModal();
+            showToast(`'${fileName}' 파일로 내보내기가 완료되었습니다.`);
+        });
+
+        // 보관함(저장된 플레이리스트 선택) 모달 열기/닫기 및 렌더링
+        async function openLibraryModal() {
+            await renderSavedPlaylists();
+            libraryModal.classList.remove('hidden');
+            libraryModal.classList.add('flex');
+            lucide.createIcons();
         }
 
-        // 모바일 전용: 카카오톡/구글 드라이브 등으로 보낼 때 사용하는 앱 공유 버튼
-        shareBackupBtn.addEventListener('click', async () => {
-            if (playlist.length === 0) return;
-            const { rawName, fileName, blob } = buildBackupPayload();
-            closeBackupModal();
-            try {
-                const file = new File([blob], fileName, { type: 'text/plain' });
-                if (navigator.canShare && navigator.canShare({ files: [file] })) {
-                    await navigator.share({
-                        files: [file],
-                        title: rawName
+        function closeLibraryModal() {
+            libraryModal.classList.add('hidden');
+            libraryModal.classList.remove('flex');
+        }
+
+        openLibraryBtn.addEventListener('click', openLibraryModal);
+        closeLibraryModalBtn.addEventListener('click', closeLibraryModal);
+        closeLibraryFooterBtn.addEventListener('click', closeLibraryModal);
+        libraryModal.addEventListener('click', (e) => {
+            if (e.target === libraryModal) closeLibraryModal();
+        });
+
+        async function renderSavedPlaylists() {
+            const savedLists = await getAllSavedPlaylists();
+            savedPlaylistsListEl.innerHTML = '';
+
+            if (savedLists.length === 0) {
+                savedPlaylistsListEl.innerHTML = `
+                    <div class="flex flex-col items-center justify-center py-8 text-center border border-dashed border-slate-700/70 rounded-xl bg-slate-800/30">
+                        <i data-lucide="folder-open" class="w-8 h-8 text-slate-500 mb-2"></i>
+                        <p class="text-xs font-medium text-slate-300">저장된 플레이리스트가 없습니다</p>
+                        <p class="text-[11px] text-slate-500 mt-1">곡을 추가한 뒤 상단 북마크(+) 버튼으로 이름을 붙여 저장하세요.</p>
+                    </div>
+                `;
+                lucide.createIcons();
+                return;
+            }
+
+            savedLists.forEach((item) => {
+                const dateStr = item.updatedAt 
+                    ? new Date(item.updatedAt).toLocaleDateString('ko-KR', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+                    : '';
+                const div = document.createElement('div');
+                div.className = 'flex items-center justify-between p-3 rounded-xl bg-slate-800/80 hover:bg-slate-800 border border-slate-700/70 hover:border-indigo-500/50 transition group';
+                div.innerHTML = `
+                    <button type="button" class="load-preset-btn flex-1 text-left min-w-0 pr-2">
+                        <p class="text-sm font-semibold text-white group-hover:text-indigo-300 truncate">${escapeHtml(item.name)}</p>
+                        <p class="text-[11px] text-slate-400 mt-0.5">${item.trackCount || item.tracks.length}곡 · ${dateStr}</p>
+                    </button>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button type="button" class="load-preset-btn px-2.5 py-1.5 text-xs font-medium bg-indigo-600/20 hover:bg-indigo-600 text-indigo-300 hover:text-white rounded-lg transition">
+                            불러오기
+                        </button>
+                        <button type="button" class="delete-preset-btn p-1.5 text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition" title="저장된 목록 삭제">
+                            <i data-lucide="trash-2" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                `;
+
+                // 선택하여 현재 플레이리스트로 로딩
+                div.querySelectorAll('.load-preset-btn').forEach(btn => {
+                    btn.addEventListener('click', async () => {
+                        await loadSavedPreset(item);
+                        closeLibraryModal();
                     });
-                    showToast(`'${fileName}' 공유가 완료되었습니다.`);
-                } else {
-                    showToast('현재 브라우저에서는 앱 공유를 지원하지 않습니다.');
+                });
+
+                // 보관함에서 삭제
+                div.querySelector('.delete-preset-btn').addEventListener('click', async (e) => {
+                    e.stopPropagation();
+                    await deleteSavedPlaylistFromDB(item.name);
+                    await updateSavedBadge();
+                    await renderSavedPlaylists();
+                    showToast(`'${item.name}' 목록이 보관함에서 삭제되었습니다.`);
+                });
+
+                savedPlaylistsListEl.appendChild(div);
+            });
+
+            lucide.createIcons();
+        }
+
+        async function loadSavedPreset(preset) {
+            if (!preset || !preset.tracks) return;
+            audio.pause();
+            isPlaying = false;
+            playlist.forEach(t => URL.revokeObjectURL(t.url));
+
+            playlist = preset.tracks.map(item => {
+                const mimeType = item.type || 'audio/mpeg';
+                let buffer = null;
+                if (item.bytes) {
+                    buffer = item.bytes.buffer.slice(item.bytes.byteOffset, item.bytes.byteOffset + item.bytes.byteLength);
+                } else if (item.buffer) {
+                    buffer = item.buffer;
                 }
-            } catch (err) {
-                if (err.name !== 'AbortError') {
-                    showToast('공유 중 오류가 발생했습니다.');
-                }
+                const blob = new Blob(buffer ? [buffer] : [], { type: mimeType });
+                return {
+                    id: item.id || String(Date.now() + Math.random()),
+                    name: item.name,
+                    type: mimeType,
+                    buffer: buffer,
+                    url: URL.createObjectURL(blob)
+                };
+            });
+
+            if (typeof preset.isShuffle === 'boolean') {
+                isShuffle = preset.isShuffle;
+                shuffleCheckbox.checked = isShuffle;
             }
-        });
 
-        confirmBackupBtn.addEventListener('click', async () => {
-            if (playlist.length === 0) return;
+            await syncPlaylistToDB();
+            await savePlayerSettings();
 
-            const { fileName, blob } = buildBackupPayload();
-
-            closeBackupModal();
-            showToast('백업 파일을 저장하고 있습니다...');
-
-            try {
-                const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-
-                // 0순위: 사용자가 '폴더 변경'으로 미리 폴더를 지정한 경우 해당 폴더에 즉시 저장
-                if (!isMobile && selectedDirHandle) {
-                    try {
-                        const fileHandle = await selectedDirHandle.getFileHandle(fileName, { create: true });
-                        const writable = await fileHandle.createWritable();
-                        await writable.write(blob);
-                        await writable.close();
-                        showToast(`'${selectedDirHandle.name}' 폴더에 '${fileName}' 저장 완료!`);
-                        return;
-                    } catch (dirErr) {
-                        if (dirErr.name === 'AbortError') return;
-                        selectedDirHandle = null;
-                    }
-                }
-
-                // 1순위 (데스크탑 독립 창): File System Access API로 탐색기 폴더 및 파일명 선택 창 호출
-                if (!isMobile && !isInIframe() && 'showSaveFilePicker' in window) {
-                    try {
-                        const fileHandle = await window.showSaveFilePicker({
-                            suggestedName: fileName,
-                            types: [{
-                                description: 'MP3 플레이리스트 백업 파일 (.txt)',
-                                accept: { 'text/plain': ['.txt'] }
-                            }]
-                        });
-                        const writable = await fileHandle.createWritable();
-                        await writable.write(blob);
-                        await writable.close();
-                        showToast(`'${fileHandle.name}' 저장이 완료되었습니다.`);
-                        return;
-                    } catch (pickerErr) {
-                        if (pickerErr.name === 'AbortError') return; // 사용자가 폴더 선택 취소
-                    }
-                }
-
-                // 2순위 (모바일 기기 및 일반 브라우저): 기기의 기본 다운로드(Download) 폴더에 직접 저장
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.style.display = 'none';
-                a.href = url;
-                a.download = fileName;
-                document.body.appendChild(a);
-                a.click();
-                setTimeout(() => {
-                    document.body.removeChild(a);
-                    URL.revokeObjectURL(url);
-                }, 1000);
-                showToast(isMobile 
-                    ? `'내 파일 → 다운로드' 폴더에 '${fileName}' 저장 완료!` 
-                    : `'${fileName}' 다운로드가 완료되었습니다.`);
-            } catch (err) {
-                if (err.name !== 'AbortError') {
-                    console.error('백업 오류:', err);
-                    showToast('백업 중 오류가 발생했습니다.');
-                }
+            if (playlist.length > 0) {
+                loadTrack(0, false);
+            } else {
+                resetPlayer();
             }
-        });
+            renderPlaylist();
+            showToast(`'${preset.name}' (${playlist.length}곡) 플레이리스트를 불러왔습니다.`);
+        }
 
+        // 외부 .txt 백업 파일 불러오기
         importBackupInput.addEventListener('change', async (e) => {
             const file = e.target.files[0];
             if (!file) return;
             showToast('백업 파일을 불러오는 중...');
             try {
                 const text = await file.text();
-                await applyBackupJsonText(text);
-                showToast(`${playlist.length}곡의 플레이리스트를 복원했습니다.`);
+                const parsed = JSON.parse(text);
+                if (!parsed.tracks || !Array.isArray(parsed.tracks)) {
+                    throw new Error('유효하지 않은 백업 파일');
+                }
+                audio.pause();
+                isPlaying = false;
+                playlist.forEach(t => URL.revokeObjectURL(t.url));
+                playlist = parsed.tracks.map(item => {
+                    const buffer = base64ToArrayBuffer(item.data);
+                    const blob = new Blob([buffer], { type: item.type || 'audio/mpeg' });
+                    return {
+                        id: item.id || String(Date.now() + Math.random()),
+                        name: item.name,
+                        type: item.type || 'audio/mpeg',
+                        buffer: buffer,
+                        url: URL.createObjectURL(blob)
+                    };
+                });
+                if (typeof parsed.isShuffle === 'boolean') {
+                    isShuffle = parsed.isShuffle;
+                    shuffleCheckbox.checked = isShuffle;
+                }
+                await syncPlaylistToDB();
+                await savePlayerSettings();
+                if (playlist.length > 0) {
+                    loadTrack(0, false);
+                } else {
+                    resetPlayer();
+                }
+                renderPlaylist();
+                closeLibraryModal();
+                showToast(`파일에서 ${playlist.length}곡의 플레이리스트를 불러왔습니다.`);
             } catch (err) {
                 console.error('복원 오류:', err);
                 showToast('올바른 플레이리스트 백업 파일이 아닙니다.');
@@ -1301,74 +1404,12 @@
             e.target.value = '';
         });
 
-        // 백업 JSON 텍스트를 파싱하여 플레이리스트에 적용하는 공통 함수
-        async function applyBackupJsonText(text, syncToDB = true) {
-            const parsed = JSON.parse(text);
-            if (!parsed.tracks || !Array.isArray(parsed.tracks)) {
-                throw new Error('유효하지 않은 백업 파일');
-            }
-            playlist.forEach(t => URL.revokeObjectURL(t.url));
-            playlist = parsed.tracks.map(item => {
-                const buffer = base64ToArrayBuffer(item.data);
-                const blob = new Blob([buffer], { type: item.type || 'audio/mpeg' });
-                return {
-                    id: item.id || String(Date.now() + Math.random()),
-                    name: item.name,
-                    type: item.type || 'audio/mpeg',
-                    buffer: buffer,
-                    url: URL.createObjectURL(blob)
-                };
-            });
-            if (typeof parsed.isShuffle === 'boolean') {
-                isShuffle = parsed.isShuffle;
-                shuffleCheckbox.checked = isShuffle;
-            }
-            if (syncToDB) {
-                await syncPlaylistToDB();
-                await savePlayerSettings();
-            }
-            if (playlist.length > 0) {
-                loadTrack(0, false);
-            } else {
-                resetPlayer();
-            }
-            renderPlaylist();
-        }
-
-        // 서버/호스팅에 배치된 default_playlist.txt 파일에서 기본 리스트 읽기
-        async function tryLoadDefaultPlaylistFile(isManual = false) {
-            if (!DEFAULT_PLAYLIST_URL) return false;
-            try {
-                // 캐시 우회를 위해 타임스탬프 쿼리 추가
-                const fetchUrl = `${DEFAULT_PLAYLIST_URL}${DEFAULT_PLAYLIST_URL.includes('?') ? '&' : '?'}t=${Date.now()}`;
-                const response = await fetch(fetchUrl);
-                if (!response.ok) return false;
-
-                const text = await response.text();
-                // HTML 404 페이지 등이 반환된 경우 걸러내기
-                if (!text.trim().startsWith('{')) return false;
-
-                await applyBackupJsonText(text, true);
-                loadDefaultBtn.classList.remove('hidden');
-                showToast(isManual 
-                    ? `기본 플레이리스트(${playlist.length}곡)로 복원했습니다.` 
-                    : `기본 플레이리스트(${playlist.length}곡)를 자동으로 불러왔습니다.`);
-                return true;
-            } catch (err) {
-                // 로컬 단독 실행(file://)이거나 default_playlist.txt가 없는 경우 조용히 패스
-                return false;
-            }
-        }
-
-        loadDefaultBtn.addEventListener('click', () => {
-            tryLoadDefaultPlaylistFile(true);
-        });
-
         // ==========================================
         // 9. 앱 시작 시 이전 플레이리스트 및 상태 복원
         // ==========================================
         async function initApp() {
             await requestPersistentStorage();
+            await updateSavedBadge();
             savedSettings = await loadPlayerSettings();
 
             if (savedSettings) {
@@ -1415,18 +1456,10 @@
                 loadTrack(restoreIndex, false);
                 renderPlaylist();
                 showToast(`이전 플레이리스트(${playlist.length}곡)를 불러왔습니다.`);
-
-                // 백그라운드에서 기본 리스트 파일 존재 여부 확인 (초기화 복원 버튼 활성화용)
-                fetch(DEFAULT_PLAYLIST_URL, { method: 'HEAD' })
-                    .then(res => { if (res.ok) loadDefaultBtn.classList.remove('hidden'); })
-                    .catch(() => {});
-            } else {
-                // 브라우저 저장소가 비어있으면 디폴트 백업 파일(default_playlist.txt) 자동 로드 시도 +++
-                await tryLoadDefaultPlaylistFile(false);
             }
         }
 
-        // 페이지 로드 시 저장된 상태 복원 실행 v10
+        // 페이지 로드 시 저장된 상태 복원 실행 V11
         initApp();
     </script>
 </body>
