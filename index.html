@@ -1393,7 +1393,7 @@
                     .then(res => { if (res.ok) loadDefaultBtn.classList.remove('hidden'); })
                     .catch(() => {});
             } else {
-                // 브라우저 저장소가 비어있으면 디폴트 백업 파일(default_playlist.txt) 자동 로드 시도
+                // 브라우저 저장소가 비어있으면 디폴트 백업 파일(default_playlist.txt) 자동 로드 시도 +++
                 await tryLoadDefaultPlaylistFile(false);
             }
         }
